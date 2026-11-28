@@ -111,8 +111,8 @@ function surTeslogic(d) {
   planifierAffichage();
 }
 
-function connecterTeslogic() {
-  teslogic.connecter(surTeslogic).catch((e) => {
+function connecterTeslogic(choisir = false) {
+  teslogic.connecter(surTeslogic, choisir).catch((e) => {
     if (e.name !== 'NotFoundError') alert(`Boîtier Teslogic : ${e.message}`); // NotFoundError = fenêtre fermée
   });
 }
@@ -524,7 +524,7 @@ $('st-can').addEventListener('click', (ev) => {
   if (mode !== 'reel') return;
   if (!bluetoothDisponible()) return alert('Bluetooth indisponible : sur iPhone, ouvre l\'app dans un onglet Safari avec l\'extension beacio activée (pas depuis l\'écran d\'accueil).');
   if (teslogic.etat === 'ok') diagnosticVisible = !diagnosticVisible;
-  else connecterTeslogic();
+  else connecterTeslogic(teslogic.etat === 'erreur'); // échec avec le boîtier mémorisé : on le fait choisir
   planifierAffichage();
 });
 $('cockpit').addEventListener('click', (ev) => {

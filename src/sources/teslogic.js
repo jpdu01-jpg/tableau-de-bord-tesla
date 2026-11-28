@@ -4,13 +4,28 @@
 // ⚠️ Safari sur iPhone n'a pas le Bluetooth web d'origine : installer l'extension Safari « beacio » (App Store) et
 // ouvrir l'app dans un onglet Safari. Les extensions ne fonctionnent pas depuis l'icône de l'écran d'accueil.
 // La connexion doit être lancée par un toucher de l'utilisateur (règle des navigateurs) : bouton « Démarrer le
-// trajet » ou pastille « Voiture ». Le boîtier émet tout seul : il suffit d'écouter.
+// trajet » ou pastille « Voiture ». Le boîtier déjà choisi est repris sans fenêtre de choix si le navigateur le
+// permet ; toucher la pastille quand la connexion échoue redemande le choix. Le boîtier émet tout seul.
 import { decoderPaquet, donneesTeslogic } from '../lib/can.js';
 
 const SERVICE = '0000ff01-0000-1000-8000-00805f9b34fb';
 const CARACTERISTIQUE = '0000ff02-0000-1000-8000-00805f9b34fb';
 
+const CLE_BOITIER = 'teslogic-boitier'; // identifiant du boîtier choisi (donné par le navigateur, pas un secret)
+
 export const bluetoothDisponible = () => Boolean(navigator.bluetooth);
+
+// Boîtiers déjà autorisés pour cette page (fonction standard getDevices, pas toujours disponible) : on reprend celui
+// choisi la dernière fois, sans redemander.
+async function boitierMemorise() {
+  const id = localStorage.getItem(CLE_BOITIER);
+  if (!id || typeof navigator.bluetooth.getDevices !== 'function') return null;
+  try {
+    return (await navigator.bluetooth.getDevices()).find((a) => a.id === id) ?? null;
+  } catch {
+    return null;
+  }
+}
 
 export class Teslogic {
   etat = 'deconnecte'; // 'deconnecte' | 'connexion' | 'ok' | 'erreur'
@@ -27,21 +42,34 @@ export class Teslogic {
     this.diag.journal = [...this.diag.journal, `${heure} ${texte}`].slice(-6);
   }
 
-  /** Choix du boîtier (fenêtre du navigateur) puis écoute. À appeler directement depuis un toucher. */
-  async connecter(onData) {
+  /**
+   * Connexion au boîtier puis écoute. À appeler directement depuis un toucher.
+   * Si le navigateur se souvient du boîtier déjà choisi (getDevices), pas de fenêtre de choix ; sinon, ou avec
+   * choisir = true, fenêtre du navigateur pour le choisir.
+   */
+  async connecter(onData, choisir = false) {
     this.#onData = onData;
     this.#arret = false;
     if (!bluetoothDisponible()) throw new Error('Bluetooth indisponible : sur iPhone, ouvre l\'app dans un onglet Safari avec l\'extension beacio activée (pas depuis l\'écran d\'accueil).');
     this.etat = 'connexion';
-    try {
-      this.#appareil = await navigator.bluetooth.requestDevice({ acceptAllDevices: true, optionalServices: [SERVICE] });
-    } catch (e) {
-      this.etat = 'deconnecte'; // fenêtre fermée sans choisir
-      throw e;
+    const connu = choisir ? null : await boitierMemorise();
+    if (connu) {
+      this.#noter('boîtier déjà autorisé : connexion sans choix');
+      this.#appareil = connu;
+    } else {
+      try {
+        this.#appareil = await navigator.bluetooth.requestDevice({ acceptAllDevices: true, optionalServices: [SERVICE] });
+      } catch (e) {
+        this.etat = 'deconnecte'; // fenêtre fermée sans choisir
+        throw e;
+      }
     }
-    this.#appareil.addEventListener('gattserverdisconnected', () => this.#perdu());
+    this.#appareil.removeEventListener('gattserverdisconnected', this.#surPerte);
+    this.#appareil.addEventListener('gattserverdisconnected', this.#surPerte);
     await this.#ecouter();
   }
+
+  #surPerte = () => this.#perdu();
 
   async #ecouter() {
     try {
@@ -53,6 +81,7 @@ export class Teslogic {
       carac.addEventListener('characteristicvaluechanged', this.#surValeur);
       await carac.startNotifications();
       this.#noter(`connecté à ${this.#appareil.name || 'Teslogic'}`);
+      localStorage.setItem(CLE_BOITIER, this.#appareil.id); // pour se reconnecter sans fenêtre de choix
     } catch (e) {
       this.etat = 'erreur';
       this.#noter(`connexion impossible : ${e.message}`);
