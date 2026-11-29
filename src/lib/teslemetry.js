@@ -1,6 +1,6 @@
 // Décodage du flux temps réel Teslemetry (Server-Sent Events). Fonctions pures, testées dans tests/teslemetry.test.js.
 //
-// Teslemetry reçoit lui-même la télémétrie de la voiture (sa propre configuration, distincte de MyTeslaMate) et la
+// Teslemetry reçoit lui-même la télémétrie de la voiture (sa propre configuration sur la voiture) et la
 // redistribue à qui la demande, sans limite d'abonnés : aucun conflit avec TeslaMate. Le streaming est gratuit.
 // Flux : GET https://api.teslemetry.com/sse/{VIN}?token=…&topics=data,state  (format « Teslemetry ») :
 //   event: data   → { vin, createdAt, isCache, data: { VehicleSpeed: 34.8, Location: { latitude, longitude }, … } }

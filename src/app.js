@@ -4,9 +4,8 @@ import { relativeWind } from './lib/wind.js';
 import { startGps } from './sources/gps.js';
 import { SpeedLimitService } from './sources/speedLimit.js';
 import { MapboxLimitService, lireJeton, enregistrerJeton, lireCompteur } from './sources/mapboxLimit.js';
-import { lireJetonMTM, enregistrerJetonMTM, listerVehicules, testerFlux, lireConfigTelemetrie, TeslaMyTeslaMate, FLUX_PARTAGE_DISPONIBLE } from './sources/myteslamate.js';
 import { navigationActive, basculeAuto, heureArrivee } from './lib/navigation.js';
-import { SIGNAUX_PAR_CREDIT, texteValeur, resumerConfigTelemetrie } from './lib/teslaStream.js';
+import { texteValeur } from './lib/teslaStream.js';
 import { WeatherService } from './sources/weather.js';
 import { TeslaNonConnectee } from './sources/tesla.js';
 import { Teslogic, bluetoothDisponible } from './sources/teslogic.js';
@@ -20,9 +19,7 @@ import { construire, afficher, afficherModeNavigation, afficherHistorique } from
 
 const params = new URLSearchParams(location.search);
 const $ = (id) => document.getElementById(id);
-// Flux Tesla : coupé par défaut (voir myteslamate.js). « ?flux=1 » l'active pour un essai, À CONDITION d'avoir
-// désactivé le streaming dans TeslaMate, sinon les deux se volent le flux.
-const FLUX_TESLA = FLUX_PARTAGE_DISPONIBLE || params.get('flux') === '1';
+localStorage.removeItem('myteslamate-jeton'); // abonnement MyTeslaMate résilié : on efface l'ancienne clé
 
 let mode = null; // 'reel' | 'demo'
 let trip = null;
@@ -242,9 +239,7 @@ async function demarrer(nouveauMode, reprendre) {
     arreter = () => sim.stop();
   } else {
     simulation = null;
-    // Teslemetry en priorité (pas de conflit avec TeslaMate) ; sinon MyTeslaMate en mode essai (voir myteslamate.js)
-    tesla = lireJetonTeslemetry() ? new TeslaTeslemetry()
-      : lireJetonMTM() && FLUX_TESLA ? new TeslaMyTeslaMate() : new TeslaNonConnectee();
+    tesla = lireJetonTeslemetry() ? new TeslaTeslemetry() : new TeslaNonConnectee(); // données de la voiture : Teslemetry
     tesla.start(surTesla);
     lancerGps();
     arreter = () => {
@@ -400,12 +395,8 @@ function preparerAccueil() {
   $('info-mapbox').textContent = lireJeton()
     ? `Clé enregistrée · ${ceMois.toLocaleString('fr-FR')} requêtes ce mois-ci (gratuit jusqu'à 100 000)`
     : 'Aucune clé : les limitations viennent d\'OpenStreetMap (moins fiable).';
-  $('info-mtm').textContent = !lireJetonMTM() ? 'Aucune clé : données Tesla indisponibles hors démo.'
-    : FLUX_TESLA ? 'Clé enregistrée.' + (FLUX_PARTAGE_DISPONIBLE ? '' : ' Mode essai du flux (?flux=1) : streaming TeslaMate désactivé ?')
-    : 'Clé enregistrée. Données en conduite en pause : le flux MyTeslaMate est déjà utilisé par TeslaMate.';
-  $('btn-test-tesla').disabled = !lireJetonMTM();
   $('info-teslemetry').textContent = lireJetonTeslemetry()
-    ? `Jeton enregistré : données de la voiture via Teslemetry (prioritaire sur MyTeslaMate). ${lireRelaisTeslemetry() ? 'Relais enregistré.' : 'Relais à enregistrer (voir relais/LISEZMOI.md).'}`
+    ? `Jeton enregistré : données de la voiture via Teslemetry. ${lireRelaisTeslemetry() ? 'Relais enregistré.' : 'Relais à enregistrer (voir relais/LISEZMOI.md).'}`
     : 'Aucun jeton. À créer dans la console Teslemetry (Applications and API → Access Tokens).';
   $('relais-teslemetry').value = lireRelaisTeslemetry(); // pas un secret : affiché pour vérification
   $('btn-test-teslemetry').disabled = !lireJetonTeslemetry();
@@ -450,57 +441,6 @@ async function testerTeslemetry() {
   }
 }
 
-// Test de connexion Tesla : liste des véhicules, puis 20 s de flux temps réel si la voiture est éveillée.
-async function testerTesla() {
-  const sortie = $('resultat-test');
-  const ecrire = (ligne) => { sortie.hidden = false; sortie.textContent += ligne + '\n'; };
-  sortie.textContent = '';
-  $('btn-test-tesla').disabled = true;
-  try {
-    ecrire('Liste des véhicules…');
-    const vehicules = await listerVehicules();
-    if (!vehicules.length) return ecrire('Aucun véhicule sur ce compte.');
-    vehicules.forEach((v) => ecrire(`• ${v.nom} — VIN ${v.vin} — ${v.etat === 'online' ? 'éveillée' : v.etat === 'asleep' ? 'endormie' : v.etat}`));
-    const v = vehicules[0];
-    try {
-      const c = resumerConfigTelemetrie(await lireConfigTelemetrie(v.vin));
-      if (!c) ecrire('\nConfiguration télémétrie : aucune sur la voiture.');
-      else {
-        ecrire(`\nConfiguration télémétrie : ${c.synchronisee ? 'appliquée à la voiture ✓' : 'PAS ENCORE appliquée (voiture à éveiller)'} · ${c.nbChamps} champs`);
-        if (c.expire) ecrire(`Expire le ${c.expire.toLocaleDateString('fr-FR')}`);
-        ecrire(c.manquants.length ? `Champs manquants pour le tableau de bord : ${c.manquants.join(', ')}` : 'Tous les champs du tableau de bord sont configurés ✓');
-      }
-    } catch (e) {
-      ecrire(`\nConfiguration télémétrie illisible : ${e.message}`);
-    }
-    if (!FLUX_TESLA) {
-      return ecrire('\nFlux temps réel non testé : le serveur MyTeslaMate ne l\'envoie qu\'à un seul abonné,\net ton TeslaMate l\'utilise déjà. En attente d\'une évolution chez MyTeslaMate.');
-    }
-    if (v.etat !== 'online') {
-      return ecrire('\nLa voiture dort : flux non testé (la réveiller coûte 20 crédits).\nRelance le test voiture éveillée, par exemple après l\'avoir ouverte avec l\'app Tesla.');
-    }
-    ecrire('\nÉcoute du flux temps réel pendant 20 secondes…');
-    const r = await testerFlux(v.vin);
-    ecrire(`Messages reçus : ${r.messages}, dont ${r.mises} mises à jour de données`);
-    ecrire(`Signaux facturés : ${r.signaux} (≈ ${(r.signaux / SIGNAUX_PAR_CREDIT).toFixed(2)} crédit)`);
-    if (r.autres.length) ecrire(`Autres messages : ${r.autres.join(', ')}`);
-    if (r.erreurs.length) ecrire(`Erreurs : ${r.erreurs.join(' ; ')}`);
-    const noms = Object.keys(r.champs).sort();
-    if (noms.length) {
-      ecrire(`\nChamps reçus (${noms.length}) :`);
-      noms.forEach((n) => ecrire(`  ${n} = ${texteValeur(r.champs[n])}`));
-    } else if (!r.erreurs.length) {
-      ecrire('Aucun champ reçu : la voiture n\'envoie une valeur que lorsqu\'elle change (essaie en roulant).');
-    }
-    ecrire(`Connexion : ${r.ferme}`);
-    ecrire('\nVérifie maintenant le coût de ce test dans le journal MyTeslaMate.');
-  } catch (e) {
-    ecrire(`Échec : ${e.message}`);
-  } finally {
-    $('btn-test-tesla').disabled = !lireJetonMTM();
-  }
-}
-
 // ---------- Boutons ----------
 // En réel, le toucher sur « Démarrer » sert aussi à choisir le boîtier Teslogic (le navigateur l'exige).
 const demarrerReel = (reprendre) => {
@@ -530,12 +470,6 @@ $('st-can').addEventListener('click', (ev) => {
 $('cockpit').addEventListener('click', (ev) => {
   if (!ev.target.closest('button, a')) changerModeNavigation(!modeNavigation);
 });
-$('btn-jeton-mtm').onclick = () => {
-  enregistrerJetonMTM($('jeton-mtm').value);
-  $('jeton-mtm').value = '';
-  preparerAccueil();
-};
-$('btn-test-tesla').onclick = testerTesla;
 $('btn-test-teslemetry').onclick = testerTeslemetry;
 $('btn-relais-teslemetry').onclick = () => {
   enregistrerRelaisTeslemetry($('relais-teslemetry').value);

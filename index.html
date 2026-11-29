@@ -195,6 +195,7 @@
         <button id="btn-relais-teslemetry">Enregistrer</button>
       </div>
       <button id="btn-test-teslemetry" class="test">Tester la connexion Teslemetry</button>
+      <pre class="resultat-test" id="resultat-test" hidden></pre>
 
       <label for="adresse-sauvegarde">Sauvegarde en ligne des trajets (Worker Cloudflare, voir relais/LISEZMOI.md)</label>
       <input id="adresse-sauvegarde" type="url" autocomplete="off" spellcheck="false" placeholder="https://sauvegarde-trajets.….workers.dev">
@@ -202,15 +203,6 @@
         <input id="mdp-sauvegarde" type="password" autocomplete="off" spellcheck="false" placeholder="Mot de passe (le même que dans Cloudflare)">
         <button id="btn-reglages-sauvegarde">Enregistrer</button>
       </div>
-
-      <label for="jeton-mtm">Clé API MyTeslaMate (données de la voiture)</label>
-      <div class="ligne">
-        <input id="jeton-mtm" type="password" autocomplete="off" spellcheck="false" placeholder="Clé du plan API">
-        <button id="btn-jeton-mtm">Enregistrer</button>
-      </div>
-      <p class="aide" id="info-mtm"></p>
-      <button id="btn-test-tesla" class="test">Tester la connexion Tesla</button>
-      <pre class="resultat-test" id="resultat-test" hidden></pre>
 
       <p class="aide">Les clés restent uniquement dans ce navigateur. Laisser vide et enregistrer pour effacer.</p>
     </details>

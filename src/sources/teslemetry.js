@@ -1,8 +1,8 @@
 // Connexion à la Tesla via Teslemetry (teslemetry.com). Le jeton d'accès est saisi dans les Réglages et reste
 // uniquement dans le stockage local du navigateur.
 //
-// Avantage sur MyTeslaMate : Teslemetry a sa propre configuration de télémétrie sur la voiture et accepte plusieurs
-// abonnés : l'app reçoit le flux sans gêner TeslaMate. Le streaming est gratuit (dans l'allocation de l'abonnement).
+// Teslemetry a sa propre configuration de télémétrie sur la voiture et accepte plusieurs abonnés : l'app reçoit le
+// flux sans gêner TeslaMate. Le streaming est gratuit (dans l'allocation de l'abonnement).
 // Les champs se choisissent dans la console Teslemetry (liste : CHAMPS_TESLEMETRY dans src/lib/teslemetry.js).
 import { interpreterTeslemetry } from '../lib/teslemetry.js';
 import { donneesTesla, devinerUniteRegulateur } from '../lib/teslaStream.js';
@@ -99,7 +99,7 @@ export class TeslaTeslemetry {
   #unite = localStorage.getItem('tesla-unite-regulateur') || 'mph'; // Teslemetry documente CruiseSetSpeed en mph
   #relance = null;
   #arret = false;
-  // Diagnostic affiché en touchant la pastille « Tesla » (même forme que la source MyTeslaMate).
+  // Diagnostic affiché en touchant la pastille « Tesla ».
   diag = { source: 'Teslemetry', vin: null, connexions: 0, ouverte: false, messages: 0, mises: 0, signaux: 0, dernierMessage: 0, derniereMise: 0, journal: [], champs: {} };
 
   #noter(texte) {

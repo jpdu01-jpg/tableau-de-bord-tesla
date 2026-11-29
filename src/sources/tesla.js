@@ -6,8 +6,8 @@
 //   BatteryLevel              → niveau de batterie (%), intervalle 60 s : ~1 signal par minute au maximum,
 //                               soit < 500 signaux pour 8 h ≈ 0,01 € par trajet
 //
-// Source réelle : TeslaMyTeslaMate (src/sources/myteslamate.js), utilisée quand une clé MyTeslaMate est enregistrée.
-// Sans clé, l'application utilise TeslaNonConnectee et affiche « Tesla non connectée ».
+// Source réelle : TeslaTeslemetry (src/sources/teslemetry.js), utilisée quand un jeton Teslemetry est enregistré.
+// Sans jeton, l'application utilise TeslaNonConnectee et affiche « Tesla non connectée ».
 
 export const TESLA_NON_CONNECTEE = 'non connectée';
 
