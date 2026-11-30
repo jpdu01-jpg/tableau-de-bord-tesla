@@ -5,8 +5,6 @@
 //   texte base64 → message protobuf → champ n° 1 = polyligne Google, précision 6 (1 µ-degré).
 // Par sécurité, on accepte aussi une polyligne en base64 seule, ou une polyligne en clair.
 
-import { distanceM, pointToSegment } from './geo.js';
-
 const MILE_KM = 1.609344;
 
 /** Décode une polyligne au format Google (https://developers.google.com/maps/documentation/utilities/polylinealgorithm). */
@@ -154,29 +152,4 @@ export function heureArrivee(maintenantMs, minutes) {
 export function zoomPourVitesse(kmh) {
   const v = Math.min(Math.max(kmh ?? 0, 0), 150);
   return 16.5 - (v / 150) * 2.5; // 16,5 à l'arrêt → 14 à 150 km/h
-}
-
-// Avec des arrêts de recharge, la voiture annonce le PROCHAIN arrêt (nom, km, minutes), mais son tracé (RouteLine)
-// va jusqu'à la destination finale : on mesure le tracé pour connaître les km restants jusqu'au bout.
-export const ECART_FIN_TRACE_M = 2000; // fin du tracé à moins de 2 km du prochain arrêt : pas d'autre étape
-export const HORS_TRACE_M = 5000; // voiture à plus de 5 km du tracé : tracé périmé, pas de chiffre
-
-/**
- * Km restants jusqu'à la fin du tracé (destination finale), depuis la position de la voiture.
- * null si pas de tracé ou de position, si la voiture est loin du tracé, ou si la fin du tracé
- * est le prochain arrêt (ses km sont déjà affichés).
- */
-export function kmDestinationFinale(trace, position, prochainArret) {
-  if (!trace || trace.length < 2 || position?.lat == null) return null;
-  const fin = trace[trace.length - 1];
-  if (prochainArret?.lat != null && distanceM(fin, prochainArret) < ECART_FIN_TRACE_M) return null;
-  let iProche = 0, ecart = Infinity;
-  for (let i = 0; i < trace.length - 1; i++) {
-    const d = pointToSegment(position, trace[i], trace[i + 1]).distance;
-    if (d < ecart) { ecart = d; iProche = i; }
-  }
-  if (ecart > HORS_TRACE_M) return null;
-  let m = distanceM(position, trace[iProche + 1]);
-  for (let i = iProche + 1; i < trace.length - 1; i++) m += distanceM(trace[i], trace[i + 1]);
-  return m / 1000;
 }

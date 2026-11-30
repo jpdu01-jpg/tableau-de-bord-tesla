@@ -159,8 +159,6 @@ export function afficher(e) {
   $('nav-dest').textContent = n.destinationNom || (n.active ? 'Itinéraire en cours' : 'Aucune destination');
   $('nav-heure').textContent = n.heureArrivee ? n.heureArrivee.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) : '--:--';
   $('nav-km').textContent = nombre(n.kmArrivee, n.kmArrivee != null && n.kmArrivee < 10 ? 1 : 0);
-  $('nav-fin-bloc').hidden = n.kmFinale == null;
-  $('nav-fin-km').textContent = nombre(n.kmFinale);
   $('nav-duree').textContent = n.minutesArrivee == null ? '--'
     : n.minutesArrivee < 60 ? `${Math.round(n.minutesArrivee)} min`
     : `${Math.floor(n.minutesArrivee / 60)} h ${String(Math.round(n.minutesArrivee % 60)).padStart(2, '0')}`;

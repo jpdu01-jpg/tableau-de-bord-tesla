@@ -1,7 +1,7 @@
 import { test, egal, proche, vrai } from './harness.js';
 import {
   decoderPolyline, encoderPolyline, decoderRouteLine, navigationDepuisChamps, navigationActive,
-  basculeAuto, heureArrivee, zoomPourVitesse, kmDestinationFinale,
+  basculeAuto, heureArrivee, zoomPourVitesse,
 } from '../src/lib/navigation.js';
 
 // Exemple officiel Google (précision 5)
@@ -98,19 +98,3 @@ test('zoom : plus large sur autoroute', () => {
   egal(zoomPourVitesse(300), 14);
   vrai(zoomPourVitesse(90) < zoomPourVitesse(50));
 });
-
-// Itinéraire nord → sud le long d'un méridien (1 degré de latitude ≈ 111,2 km), prochain arrêt au milieu
-const LIGNE = [{ lat: 48, lon: 2 }, { lat: 47.5, lon: 2 }, { lat: 47, lon: 2 }, { lat: 46, lon: 2 }];
-test('destination finale : km restants jusqu\'au bout du tracé', () => {
-  proche(kmDestinationFinale(LIGNE, { lat: 48, lon: 2 }, { lat: 47, lon: 2 }), 222.4, 0.5);
-  proche(kmDestinationFinale(LIGNE, { lat: 47.25, lon: 2.001 }, { lat: 47, lon: 2 }), 139, 0.5); // en route, légèrement à côté
-});
-test('destination finale : fin du tracé = prochain arrêt → null (déjà affiché)', () =>
-  egal(kmDestinationFinale(LIGNE, { lat: 48, lon: 2 }, { lat: 46.005, lon: 2 }), null));
-test('destination finale : sans tracé, sans position ou loin du tracé → null', () => {
-  egal(kmDestinationFinale(null, { lat: 48, lon: 2 }, null), null);
-  egal(kmDestinationFinale(LIGNE, null, null), null);
-  egal(kmDestinationFinale(LIGNE, { lat: 47.5, lon: 2.2 }, null), null); // ≈ 15 km du tracé
-});
-test('destination finale : prochain arrêt inconnu → km du tracé', () =>
-  proche(kmDestinationFinale(LIGNE, { lat: 47, lon: 2 }, null), 111.2, 0.5));
