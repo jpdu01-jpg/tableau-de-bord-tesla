@@ -219,7 +219,7 @@ button:active { transform: scale(0.97); }
 .nav-bas .valeur { font-size: clamp(13px, 2.6vh, 22px); }
 .nav-bas .legende { font-size: clamp(8px, 1.1vh, 10px); letter-spacing: 0.08em; }
 
-.nav-bas[hidden] { display: none; }
+.nav-bas[hidden], #nav-fin-bloc[hidden] { display: none; }
 #nav-trafic-bloc.retard .valeur { color: var(--ambre); }
 .marqueur-voiture { width: 40px; height: 40px; }
 .marqueur-voiture svg { width: 100%; height: 100%; filter: drop-shadow(0 0 6px rgba(62, 130, 255, 0.8)); }

@@ -4,7 +4,7 @@ import { relativeWind } from './lib/wind.js';
 import { startGps } from './sources/gps.js';
 import { SpeedLimitService } from './sources/speedLimit.js';
 import { MapboxLimitService, lireJeton, enregistrerJeton, lireCompteur } from './sources/mapboxLimit.js';
-import { navigationActive, basculeAuto, heureArrivee } from './lib/navigation.js';
+import { navigationActive, basculeAuto, heureArrivee, kmDestinationFinale } from './lib/navigation.js';
 import { texteValeur } from './lib/teslaStream.js';
 import { WeatherService } from './sources/weather.js';
 import { TeslaNonConnectee } from './sources/tesla.js';
@@ -201,6 +201,7 @@ function calculerEcran() {
       // les minutes restantes arrivent au plus une fois par minute : on décompte le temps écoulé depuis
       minutesArrivee: etat.nav.minutesArrivee == null ? null : Math.max(0, etat.nav.minutesArrivee - (maintenant - etat.navRecueLe) / 60000),
       heureArrivee: heureArrivee(etat.navRecueLe, etat.nav.minutesArrivee),
+      kmFinale: kmDestinationFinale(etat.nav.trace, p, etat.nav.destinationPos), // avec arrêts de recharge
     },
     carte: { position: p, cap: p?.heading, vitesseKmh: speedKmh, trace: etat.nav.trace, destinationPos: etat.nav.destinationPos },
     statuts: {
