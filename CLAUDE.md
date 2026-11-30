@@ -22,6 +22,8 @@ Le propriétaire du projet apprend le développement : explique les choix en fra
 - Écran de navigation : toucher l'écran bascule compteur seul ↔ écran partagé carte + compteurs ; une destination saisie dans la Tesla l'ouvre automatiquement, sa suppression le ferme.
 - Le streaming Tesla est facturé par signal : ne jamais ajouter de champ Tesla sans le signaler et estimer son coût.
 
+- **App iPhone native (en cours, réécriture complète en Swift)** : dossier `ios/`. `ios/TableauDeBordCore/` = portage Swift de `src/lib/`, sauf `bornes.js` qui ne sert qu'à la commande Siri restée sur Cloudflare (mêmes calculs, mêmes tests dans `Tests/`, lancés par `swift test`, sans Xcode). Toute correction d'un calcul doit être faite dans les deux versions tant que l'app web existe.
+
 ## Règles de modification
 - Changements minimaux : ne modifier que ce que la demande concerne. Pas de refactoring ni de « nettoyage » non demandé.
 - Ne pas modifier `src/lib/` sans mettre à jour ou ajouter les tests correspondants dans `tests/`.
