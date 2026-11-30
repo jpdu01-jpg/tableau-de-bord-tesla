@@ -21,7 +21,10 @@ enum Stockage {
   }
 
   static func trajetEnCours(demo: Bool) -> Trajet? {
-    (try? Data(contentsOf: fichierTrajet(demo: demo))).flatMap { try? JSONDecoder().decode(Trajet.self, from: $0) }
+    guard var t = (try? Data(contentsOf: fichierTrajet(demo: demo))).flatMap({ try? JSONDecoder().decode(Trajet.self, from: $0) })
+    else { return nil }
+    t.arrondirHeures() // enregistré par une version qui gardait les fractions de milliseconde
+    return t
   }
   static func enregistrerTrajet(_ t: Trajet, demo: Bool) {
     try? JSONEncoder().encode(t).write(to: fichierTrajet(demo: demo), options: .atomic)

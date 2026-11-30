@@ -157,12 +157,21 @@ struct ChoixBoitier: View {
           }
         }
         if t.teslogic.etat == .recherche {
-          Section("Choisis le boîtier Teslogic (le plus proche est en tête)") {
+          Section {
             ForEach(t.teslogic.trouves) { a in
               Button { t.teslogic.choisir(a); fermer() } label: {
-                HStack { Text(a.nom); Spacer(); Text("\(a.signal) dBm").foregroundStyle(.secondary) }
+                HStack {
+                  if a.probable { Image(systemName: "star.fill").foregroundStyle(.yellow) }
+                  Text(a.nom)
+                  Spacer()
+                  if a.signal != 0 { Text("\(a.signal) dBm").foregroundStyle(.secondary) }
+                }
               }
             }
+          } header: {
+            Text("Choisis le boîtier Teslogic")
+          } footer: {
+            Text("★ = annonce le service du boîtier Teslogic. Les autres sont triés du plus proche au plus loin. Voiture allumée, ferme l'onglet Safari de l'app web s'il est encore connecté au boîtier.")
           }
         } else {
           Button("Choisir un autre boîtier") { t.teslogic.rechoisir() }

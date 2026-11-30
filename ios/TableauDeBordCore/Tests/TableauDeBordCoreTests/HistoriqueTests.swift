@@ -97,3 +97,31 @@ private func t(_ debut: Double, _ fin: Double, _ destination: String? = nil) -> 
   let f = fusionnerHistoriques((0..<(tailleMaxHistorique + 10)).map { t(Double($0), Double($0)) }, [])
   #expect(f.count == tailleMaxHistorique); #expect(f[0].debut == Double(tailleMaxHistorique + 9))
 }
+
+@Test("sauvegarde : format JSON identique à l'app web (même base Cloudflare)") func formatWeb() throws {
+  var r = ResumeTrajet(debut: 1_764_512_345_000, fin: 1_764_512_399_123, distanceKm: 12.5, energieKwh: 2.1)
+  r.destination = "Arpajon"; r.batterieDebutPct = 66
+  let json = try #require(String(data: try JSONEncoder().encode(r), encoding: .utf8))
+  #expect(json.contains(#""debut":1764512345000"#)) // entier : clé primaire de la table D1
+  #expect(json.contains(#""destination":"Arpajon""#)); #expect(json.contains(#""batterieDebutPct":66"#))
+  #expect(json.contains(#""kmTemp":0"#))
+  let relu = lireTrajets(Data("[\(json)]".utf8))
+  #expect(relu == [r])
+}
+
+@Test("sauvegarde : heures entières (fractions de milliseconde du GPS iPhone refusées par la base)") func heuresEntieres() throws {
+  var t = Trajet()
+  t.ajouterPosition(PositionGPS(lat: 48, lon: 2, precision: 5, vitesse: 20, t: 1_764_512_345_123.456))
+  t.ajouterPosition(PositionGPS(lat: 48.01, lon: 2, precision: 5, vitesse: 20, t: 1_764_512_405_987.6))
+  #expect(t.debut == 1_764_512_345_123); #expect(t.dernierMouvement == 1_764_512_405_988)
+  let r = resumeTrajet(nil, MesuresTrajet(debut: 1_000.4, maintenant: 2_000.6, distanceKm: 1, energieKwh: 0))
+  #expect(r.debut == 1_000); #expect(r.fin == 2_001)
+  // trajets déjà enregistrés avec des fractions : arrondis à la lecture
+  let relu = lireTrajets(Data(#"[{"debut":1764512345123.456,"fin":1764512405987.6,"distanceKm":3}]"#.utf8))
+  #expect(relu.first?.debut == 1_764_512_345_123)
+  let json = try #require(String(data: try JSONEncoder().encode(relu), encoding: .utf8))
+  #expect(json.contains(#""debut":1764512345123,"#) || json.contains(#""debut":1764512345123}"#))
+  var ancien = Trajet(); ancien.debut = 1.6; ancien.dernierMouvement = 2.4
+  ancien.arrondirHeures()
+  #expect(ancien.debut == 2); #expect(ancien.dernierMouvement == 2)
+}

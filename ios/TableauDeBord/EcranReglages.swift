@@ -6,6 +6,9 @@ struct EcranReglages: View {
   @Environment(\.dismiss) private var fermer
   @State private var mapbox = ""
   @State private var teslemetry = ""
+  @State private var adresseSauvegarde = Reglages.adresseSauvegarde
+  @State private var mdpSauvegarde = ""
+  @Environment(Tableau.self) private var tableau
   @State private var resultatTest = ""
   @State private var testEnCours = false
   @State private var maj = 0 // force le rafraîchissement des textes d'état après un enregistrement
@@ -28,6 +31,22 @@ struct EcranReglages: View {
           if !resultatTest.isEmpty { Text(resultatTest).font(.footnote.monospaced()) }
         } header: { Text("Jeton Teslemetry (données de la voiture)") } footer: {
           Text("Une app native lit Teslemetry directement : le relais Cloudflare n'est plus nécessaire.")
+        }
+
+        Section {
+          TextField("https://sauvegarde-trajets.….workers.dev", text: $adresseSauvegarde)
+            .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
+          SecureField(Reglages.motDePasseSauvegarde.isEmpty ? "Mot de passe (le même que dans Cloudflare)" : "Mot de passe enregistré (saisir pour remplacer)", text: $mdpSauvegarde)
+          Button("Enregistrer") {
+            Sauvegarde.changerAdresse(adresseSauvegarde)
+            if !mdpSauvegarde.isEmpty { Reglages.motDePasseSauvegarde = mdpSauvegarde }
+            else if adresseSauvegarde.isEmpty { Reglages.motDePasseSauvegarde = "" } // tout vide : désactivée
+            mdpSauvegarde = ""
+            maj += 1
+            tableau.sauvegarderEnLigne(manuel: true)
+          }
+        } header: { Text("Sauvegarde en ligne des trajets (Worker Cloudflare)") } footer: {
+          Text("Les mêmes adresse et mot de passe que dans l'app web : les deux apps partagent la sauvegarde.")
         }
 
         Section {
@@ -82,6 +101,11 @@ struct EcranHistorique: View {
       List {
         let t = totauxHistorique(tableau.historique)
         Section {
+          Button("Sauvegarder maintenant") { tableau.sauvegarderEnLigne(manuel: true) }.disabled(!Sauvegarde.configuree)
+          Button("Récupérer la sauvegarde (trajets de l'app web compris)") { tableau.recupererSauvegarde() }.disabled(!Sauvegarde.configuree)
+          Text(tableau.infoSauvegarde).font(.footnote).foregroundStyle(.secondary)
+        }
+        Section {
           Text("\(t.trajets) trajets · \(nombre(t.distanceKm)) km · \(nombre(t.energieKwh, decimales: 1)) kWh · moyenne \(nombre(t.kwh100, decimales: 1)) kWh/100 km")
             .font(.footnote)
         }
@@ -95,6 +119,7 @@ struct EcranHistorique: View {
         }
       }
       .navigationTitle("Historique")
+      .onAppear { tableau.majInfoSauvegarde() }
       .toolbar {
         ToolbarItem(placement: .cancellationAction) { Button("Fermer") { fermer() } }
         ToolbarItem(placement: .primaryAction) { ShareLink("Exporter en CSV", item: tableau.fichierCsv()) }

@@ -21,7 +21,7 @@ public struct ResumeTrajet: Equatable, Codable, Sendable {
   public var destination: String?
 
   public init(debut: Double, fin: Double, distanceKm: Double, energieKwh: Double = 0) {
-    self.debut = debut; self.fin = fin; self.distanceKm = distanceKm; self.energieKwh = energieKwh
+    self.debut = debut.rounded(); self.fin = fin.rounded(); self.distanceKm = distanceKm; self.energieKwh = energieKwh
   }
 
   enum CodingKeys: String, CodingKey {
@@ -32,8 +32,9 @@ public struct ResumeTrajet: Equatable, Codable, Sendable {
   /// Lecture tolérante : les champs absents (anciens trajets) prennent leur valeur par défaut.
   public init(from decoder: Decoder) throws {
     let c = try decoder.container(keyedBy: CodingKeys.self)
-    debut = try c.decode(Double.self, forKey: .debut)
-    fin = try c.decode(Double.self, forKey: .fin)
+    // arrondies : les premières versions de l'app native gardaient des fractions de milliseconde
+    debut = try c.decode(Double.self, forKey: .debut).rounded()
+    fin = try c.decode(Double.self, forKey: .fin).rounded()
     distanceKm = try c.decodeIfPresent(Double.self, forKey: .distanceKm) ?? 0
     energieKwh = try c.decodeIfPresent(Double.self, forKey: .energieKwh) ?? 0
     kmTemp = try c.decodeIfPresent(Double.self, forKey: .kmTemp) ?? 0
@@ -70,7 +71,8 @@ public struct MesuresTrajet: Sendable {
 /// Batterie au départ = première valeur connue ; destination = dernière connue ; météo moyennée par les km.
 public func resumeTrajet(_ precedent: ResumeTrajet?, _ m: MesuresTrajet) -> ResumeTrajet {
   let km = max(0, m.distanceKm - (precedent?.distanceKm ?? 0)) // km parcourus depuis le résumé précédent
-  var r = ResumeTrajet(debut: m.debut, fin: m.maintenant, distanceKm: m.distanceKm, energieKwh: m.energieKwh)
+  // heures entières : l'heure de départ est la clé (nombre entier) de la sauvegarde en ligne
+  var r = ResumeTrajet(debut: m.debut.rounded(), fin: m.maintenant.rounded(), distanceKm: m.distanceKm, energieKwh: m.energieKwh)
   let p = precedent
   let avecTemp = m.temperature != nil && km > 0
   let avecVent = m.ventKmh != nil && m.ventFaceKmh != nil && km > 0

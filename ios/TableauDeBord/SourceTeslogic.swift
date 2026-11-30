@@ -12,7 +12,13 @@ final class SourceTeslogic: NSObject {
   static let caracteristique = CBUUID(string: "FF02")
 
   enum Etat: Equatable { case deconnecte, recherche, connexion, ok, erreur(String) }
-  struct Appareil: Identifiable, Equatable { let id: UUID; let nom: String; var signal: Int }
+  struct Appareil: Identifiable, Equatable {
+    let id: UUID
+    var nom: String
+    var signal: Int
+    /// Annonce le service du boîtier Teslogic, ou déjà connecté à l'iPhone avec ce service : très probablement le boîtier.
+    var probable: Bool
+  }
 
   private(set) var etat = Etat.deconnecte
   /// Appareils trouvés pendant la recherche (pour choisir le boîtier la première fois).
@@ -75,6 +81,12 @@ final class SourceTeslogic: NSObject {
     } else {
       trouves = []
       etat = .recherche
+      // Un boîtier déjà connecté à l'iPhone (par exemple par Safari + beacio) ne s'annonce plus : on le cherche
+      // parmi les connexions en cours.
+      for p in central.retrieveConnectedPeripherals(withServices: [Self.service]) {
+        peripheriques[p.identifier] = p
+        trouves.append(Appareil(id: p.identifier, nom: (p.name ?? "Boîtier") + " (déjà connecté)", signal: 0, probable: true))
+      }
       central.scanForPeripherals(withServices: nil) // le boîtier n'annonce pas forcément son service
     }
   }
@@ -104,13 +116,23 @@ extension SourceTeslogic: CBCentralManagerDelegate, CBPeripheralDelegate {
   nonisolated func centralManager(_ central: CBCentralManager, didDiscover peripheral: CBPeripheral,
                                   advertisementData: [String: Any], rssi RSSI: NSNumber) {
     let nom = peripheral.name ?? (advertisementData[CBAdvertisementDataLocalNameKey] as? String)
+    let services = advertisementData[CBAdvertisementDataServiceUUIDsKey] as? [CBUUID] ?? []
     let id = peripheral.identifier, signal = RSSI.intValue
     MainActor.assumeIsolated {
-      guard let nom, !nom.isEmpty else { return } // appareils sans nom : pas des boîtiers
+      let annonceService = services.contains(Self.service)
+      let probable = annonceService || (nom ?? "").lowercased().contains("teslogic")
+      // Appareils sans nom gardés seulement s'ils sont proches (sinon la liste serait envahie)
+      guard nom?.isEmpty == false || probable || signal > -70 else { return }
       peripheriques[id] = peripheral
-      if let i = trouves.firstIndex(where: { $0.id == id }) { trouves[i].signal = signal }
-      else { trouves.append(Appareil(id: id, nom: nom, signal: signal)) }
-      trouves.sort { $0.signal > $1.signal } // le plus proche en tête
+      if let i = trouves.firstIndex(where: { $0.id == id }) {
+        trouves[i].signal = signal
+        trouves[i].probable = trouves[i].probable || probable
+      } else {
+        trouves.append(Appareil(id: id, nom: nom.flatMap { $0.isEmpty ? nil : $0 } ?? "Sans nom (\(id.uuidString.prefix(4)))",
+                                signal: signal, probable: probable))
+      }
+      // Boîtier probable en tête, puis le plus proche
+      trouves.sort { ($0.probable ? 1 : 0, $0.signal) > ($1.probable ? 1 : 0, $1.signal) }
     }
   }
 

@@ -61,21 +61,23 @@ public struct Trajet: Equatable, Codable, Sendable {
   }
 
   public mutating func ajouterPosition(_ p: PositionGPS) {
-    if debut == nil { debut = p.t }
+    // Heures arrondies à la milliseconde : le GPS de l'iPhone donne des fractions, or l'heure de départ sert de
+    // clé (nombre entier) dans la sauvegarde en ligne.
+    if debut == nil { debut = p.t.rounded() }
     if let prec = p.precision, prec > precisionMaxM { return }
     if let d0 = dernierPoint {
       let d = TableauDeBordCore.distanceM(Point(lat: d0.lat, lon: d0.lon), p.point)
       let enMouvement = (p.vitesse ?? 0) > 1 || d > 15 // filtre la « dérive » GPS à l'arrêt
       if !enMouvement { return }
       distanceM += d
-      dernierMouvement = p.t
+      dernierMouvement = p.t.rounded()
     }
     dernierPoint = PointDate(lat: p.lat, lon: p.lon, t: p.t)
   }
 
   /// Puissance batterie en kW (positif = consommation), t en ms.
   public mutating func ajouterPuissance(_ kw: Double, t: Double) {
-    if debut == nil { debut = t }
+    if debut == nil { debut = t.rounded() }
     if let prec = dernierePuissance {
       let dt = (t - prec.t) / 1000
       if dt > 0 && dt <= trouMaxS { energieKwh += prec.kw * dt / 3600 } // la valeur précédente est restée valable
@@ -84,6 +86,12 @@ public struct Trajet: Equatable, Codable, Sendable {
   }
 
   public var distanceKm: Double { distanceM / 1000 }
+
+  /// Trajet enregistré par une version qui gardait les fractions de milliseconde : heures arrondies.
+  public mutating func arrondirHeures() {
+    debut = debut?.rounded()
+    dernierMouvement = dernierMouvement?.rounded()
+  }
 
   /// Consommation moyenne en kWh/100 km (nil tant que moins de 1 km parcouru).
   public var moyenneKwh100: Double? { distanceKm < 1 ? nil : energieKwh / distanceKm * 100 }

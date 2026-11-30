@@ -15,6 +15,8 @@ final class Tableau {
   private(set) var maintenantMs = Date().timeIntervalSince1970 * 1000
   private(set) var historique: [ResumeTrajet] = Stockage.historique(demo: false)
   private(set) var message: String?
+  /// État de la sauvegarde en ligne, affiché dans l'historique.
+  private(set) var infoSauvegarde = ""
   /// Écran partagé carte + compteurs. Toucher l'écran bascule ; une destination saisie dans la Tesla l'ouvre.
   var modeCarte = false
 
@@ -60,6 +62,7 @@ final class Tableau {
       ajouterMinuterie(1) { $0.maintenantMs = Date().timeIntervalSince1970 * 1000 } // horloge et durée
     }
     ajouterMinuterie(10) { $0.sauvegarder() } // le trajet survit à une fermeture de l'app
+    if !demo { ajouterMinuterie(5 * 60) { $0.sauvegarderEnLigne() } } // copie en ligne régulière en route
   }
 
   func arreter() {
@@ -70,9 +73,11 @@ final class Tableau {
     teslogic.arreter()
     teslemetry.arreter()
     simulation = nil
+    let etaitReel = mode == .reel
     mode = .accueil
     historique = Stockage.historique(demo: false)
     UIApplication.shared.isIdleTimerDisabled = false
+    if etaitReel { sauvegarderEnLigne() } // fin du trajet : copie dans la sauvegarde Cloudflare
   }
 
   /// « Nouveau trajet » : le trajet en cours est déjà dans l'historique (résumé au dernier mouvement).
@@ -80,6 +85,7 @@ final class Tableau {
     sauvegarder()
     conduite.trajet = Trajet()
     sauvegarder()
+    sauvegarderEnLigne()
   }
 
   private func ajouterMinuterie(_ secondes: TimeInterval, _ action: @escaping (Tableau) -> Void) {
@@ -96,6 +102,7 @@ final class Tableau {
     if conduite.recevoirPosition(p, maintenant: maintenant) {
       enregistrerHistorique(ancien) // l'ancien trajet est fini : son résumé est déjà à jour, on le fige
       sauvegarder()
+      sauvegarderEnLigne()
     }
     choisirLimite(p)
     conduite.meteo = meteo.mettreAJour(p)
@@ -119,16 +126,24 @@ final class Tableau {
 
   private func surBoitier(_ d: DonneesTeslogic) {
     let t = Date().timeIntervalSince1970 * 1000
-    conduite.recevoirBoitier(d, t: t)
+    if conduite.recevoirBoitier(d, t: t) { garee() }
     maintenantMs = t
   }
 
   private func surTesla(_ m: MessageTesla, t: Double) {
-    if let b = conduite.recevoirTesla(m, t: t).bascule { modeCarte = b == .ouvrir }
+    let r = conduite.recevoirTesla(m, t: t)
+    if let b = r.bascule { modeCarte = b == .ouvrir }
+    if r.gare { garee() }
   }
 
   private func surEtatVoiture(_ e: String) {
-    conduite.recevoirEtatVoiture(e)
+    if conduite.recevoirEtatVoiture(e) { garee() }
+  }
+
+  /// La voiture vient de se garer : le trajet est sans doute fini, copie en ligne sans attendre.
+  private func garee() {
+    sauvegarder()
+    sauvegarderEnLigne()
   }
 
   private func tickDemo() {
@@ -164,6 +179,51 @@ final class Tableau {
     dernierMouvementEnregistre = mouvement
     historique = majHistorique(historique, resume)
     Stockage.enregistrerHistorique(historique, demo: demo)
+  }
+
+  // ---------- Sauvegarde en ligne (seulement l'historique réel, jamais celui de la démo) ----------
+
+  func sauvegarderEnLigne(manuel: Bool = false) {
+    guard Sauvegarde.configuree else { majInfoSauvegarde(); return }
+    let liste = Stockage.historique(demo: false)
+    Task {
+      do {
+        let n = try await Sauvegarde.envoyer(liste)
+        majInfoSauvegarde(manuel ? "Sauvegarde réussie : \(n) trajet\(n > 1 ? "s" : "") envoyé\(n > 1 ? "s" : "")." : nil)
+      } catch {
+        majInfoSauvegarde("Sauvegarde en échec : \(error.localizedDescription)") // nouvel essai plus tard
+      }
+    }
+  }
+
+  /// Réunit l'historique de l'iPhone et celui de la sauvegarde (trajets de l'app web compris), puis renvoie
+  /// ce qui manque en ligne.
+  func recupererSauvegarde() {
+    Task {
+      do {
+        let distant = try await Sauvegarde.recuperer()
+        let avant = Stockage.historique(demo: false)
+        let fusion = fusionnerHistoriques(avant, distant)
+        Stockage.enregistrerHistorique(fusion, demo: false)
+        if mode == .accueil { historique = fusion }
+        let ajoutes = fusion.count - avant.count
+        majInfoSauvegarde("Récupéré : \(distant.count) trajets dans la sauvegarde, \(ajoutes) ajouté\(ajoutes > 1 ? "s" : "") ici.")
+        _ = try? await Sauvegarde.envoyer(fusion)
+      } catch {
+        majInfoSauvegarde("Récupération impossible : \(error.localizedDescription)")
+      }
+    }
+  }
+
+  func majInfoSauvegarde(_ texte: String? = nil) {
+    if let texte { infoSauvegarde = texte; return }
+    if !Sauvegarde.configuree {
+      infoSauvegarde = "Sauvegarde en ligne non configurée (Réglages) : l'historique est seulement sur cet iPhone."
+    } else if let d = Sauvegarde.derniere {
+      infoSauvegarde = "Dernière sauvegarde en ligne : \(d.formatted(date: .abbreviated, time: .shortened))"
+    } else {
+      infoSauvegarde = "Sauvegarde en ligne configurée."
+    }
   }
 
   func effacerHistorique() {
