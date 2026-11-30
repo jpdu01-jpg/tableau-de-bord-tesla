@@ -1,0 +1,99 @@
+// Réunion des sources pendant un trajet (logique de src/app.js).
+import Testing
+@testable import TableauDeBordCore
+
+private let min = 60000.0
+private func roule(_ lat: Double, t: Double) -> PositionGPS { PositionGPS(lat: lat, lon: 2, precision: 5, vitesse: 20, cap: 0, t: t) }
+private func arret(_ lat: Double, t: Double) -> PositionGPS { PositionGPS(lat: lat, lon: 2, precision: 5, vitesse: 0, cap: 0, t: t) }
+private func boitier(rapport: String? = nil, vitesse: Double? = nil, puissance: Double? = nil, limite: Double?? = nil) -> DonneesTeslogic {
+  var d = DonneesTeslogic(); d.rapport = rapport; d.vitesseKmh = vitesse; d.puissanceKw = puissance; d.limiteKmh = limite; return d
+}
+
+@Test("conduite : mise en P puis 5 min d'arrêt → nouveau trajet au redémarrage") func coupureParP() {
+  var c = Conduite()
+  c.recevoirPosition(roule(48, t: 0), maintenant: 0)
+  c.recevoirPosition(roule(48.001, t: 5000), maintenant: 5000)
+  let gare = c.recevoirBoitier(boitier(rapport: "P"), t: 6000)
+  #expect(gare) // vient de se garer
+  let court = c.recevoirPosition(roule(48.002, t: 5000 + 4 * min), maintenant: 5000 + 4 * min)
+  #expect(!court) // manœuvre courte
+  var d = Conduite()
+  d.recevoirPosition(roule(48, t: 0), maintenant: 0)
+  d.recevoirPosition(roule(48.001, t: 5000), maintenant: 5000)
+  d.recevoirBoitier(boitier(rapport: "P"), t: 6000)
+  let nouveau = d.recevoirPosition(roule(48.002, t: 5000 + 6 * min), maintenant: 5000 + 6 * min)
+  #expect(nouveau)
+  #expect(d.trajet.distanceM == 0) // trajet neuf
+}
+@Test("conduite : bouchon en D (boîtier) → pas coupé avant 30 min") func bouchon() {
+  var c = Conduite()
+  c.recevoirPosition(roule(48, t: 0), maintenant: 0)
+  c.recevoirBoitier(boitier(rapport: "D"), t: 500)
+  c.recevoirPosition(roule(48.001, t: 1000), maintenant: 1000)
+  c.recevoirBoitier(boitier(rapport: "D"), t: 1500)
+  let nouveau = c.recevoirPosition(roule(48.002, t: 1000 + 20 * min), maintenant: 1000 + 20 * min)
+  #expect(!nouveau)
+}
+@Test("conduite : voiture endormie (Teslemetry) = garée") func endormie() {
+  var c = Conduite()
+  c.recevoirPosition(roule(48, t: 0), maintenant: 0)
+  c.recevoirPosition(roule(48.001, t: 5000), maintenant: 5000)
+  let gare = c.recevoirEtatVoiture("asleep")
+  #expect(gare)
+  let nouveau = c.recevoirPosition(roule(48.002, t: 5000 + 5 * min), maintenant: 5000 + 5 * min)
+  #expect(nouveau)
+}
+@Test("conduite : boîtier prioritaire tant qu'il émet, puis retour au GPS et à Teslemetry") func prioriteBoitier() {
+  var c = Conduite()
+  c.recevoirPosition(roule(48, t: 0), maintenant: 0) // GPS : 72 km/h
+  var m = MessageTesla(); m.donnees.puissanceKw = 30
+  c.recevoirTesla(m, t: 0)
+  c.recevoirBoitier(boitier(vitesse: 70, puissance: 25, limite: .some(80)), t: 0)
+  var e = c.ecran(maintenant: 1000)
+  #expect(e.vitesseKmh == 70); #expect(e.puissanceKw == 25); #expect(e.limiteKmh == 80); #expect(e.sourceLimite == .voiture)
+  e = c.ecran(maintenant: 4000) // boîtier muet depuis plus de 3 s
+  #expect(e.vitesseKmh == 72); #expect(e.puissanceKw == 30); #expect(e.limiteKmh == nil)
+}
+@Test("conduite : limitation Mapbox / OSM et nom de la route quand la voiture n'en connaît pas") func limiteRoute() {
+  var c = Conduite()
+  c.limite = LimiteRoute(limiteKmh: 110, ref: "A 6", nom: "Autoroute du Soleil"); c.sourceLimite = .mapbox
+  c.recevoirBoitier(boitier(limite: .some(nil)), t: 0) // la voiture ne connaît pas de limitation
+  let e = c.ecran(maintenant: 1000)
+  #expect(e.limiteKmh == 110); #expect(e.sourceLimite == .mapbox); #expect(e.nomRoute == "A 6 · Autoroute du Soleil")
+}
+@Test("conduite : données Tesla anciennes masquées") func teslaAncienne() {
+  var c = Conduite()
+  var m = MessageTesla(); m.donnees.puissanceKw = 20; m.donnees.batteriePct = 64; m.donnees.regulateurKmh = .some(110)
+  c.recevoirTesla(m, t: 0)
+  #expect(c.ecran(maintenant: 10000).puissanceKw == 20)
+  #expect(c.ecran(maintenant: 31000).puissanceKw == nil) // > 30 s
+  #expect(c.ecran(maintenant: 31000).regulateurKmh == nil)
+  #expect(c.ecran(maintenant: 9 * min).batteriePct == 64)
+  #expect(c.ecran(maintenant: 11 * min).batteriePct == nil) // > 10 min
+}
+@Test("conduite : destination saisie → ouvrir la carte ; supprimée → fermer") func basculeNav() {
+  var c = Conduite()
+  var m = MessageTesla(); m.navigation.destinationNom = .some("Lyon"); m.navigation.minutesArrivee = .some(90)
+  let ouvrir = c.recevoirTesla(m, t: 0).bascule
+  #expect(ouvrir == .ouvrir)
+  proche(c.ecran(maintenant: 30 * min).navigation.minutesArrivee, 60, 0.001) // décompte
+  var fin = MessageTesla(); fin.navigation.destinationNom = .some(nil)
+  let fermer = c.recevoirTesla(fin, t: 1000).bascule
+  #expect(fermer == .fermer)
+}
+@Test("conduite : vent relatif à partir de la météo et du cap") func ventConduite() {
+  var c = Conduite()
+  c.recevoirPosition(roule(48, t: 0), maintenant: 0) // cap 0 (nord)
+  c.meteo = Meteo(ventVientDe: 0, vitesseVent: 20, temperature: 7)
+  let e = c.ecran(maintenant: 0)
+  #expect(e.vent?.libelle == "Vent de face"); #expect(e.ventKmh == 20); #expect(e.temperature == 7)
+}
+@Test("conduite : résumé pour l'historique au dernier mouvement") func resumeHistorique() {
+  var c = Conduite()
+  c.recevoirPosition(roule(48, t: 0), maintenant: 0)
+  #expect(c.resumePourHistorique(precedent: nil, maintenant: 0) == nil) // pas encore bougé
+  c.recevoirPosition(roule(48.01, t: min), maintenant: min)
+  c.recevoirPosition(arret(48.01, t: 5 * min), maintenant: 5 * min)
+  let r = c.resumePourHistorique(precedent: nil, maintenant: 5 * min)
+  #expect(r?.fin == min); proche(r?.distanceKm, 1.11, 0.01)
+}

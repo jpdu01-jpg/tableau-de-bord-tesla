@@ -185,3 +185,20 @@ public func zoomPourVitesse(_ kmh: Double?) -> Double {
   let v = min(max(kmh ?? 0, 0), 150)
   return 16.5 - v / 150 * 2.5 // 16,5 à l'arrêt → 14 à 150 km/h
 }
+
+/// Caméra de la carte native : sens de la marche vers le haut, voiture dans le bas de l'écran (on voit loin devant,
+/// et elle reste au-dessus du bandeau d'informations),
+/// plus large quand on roule vite (même progression que le zoom de la carte web).
+public struct CameraCarte: Equatable, Sendable {
+  public var centre: Point
+  public var distanceM: Double // distance de la caméra au centre, en mètres
+  public var cap: Double
+  public var inclinaison: Double
+}
+
+public func cameraCarte(position: Point, cap: Double?, vitesseKmh: Double?) -> CameraCarte {
+  // zoom 16,5 (arrêt) → 500 m ; chaque niveau de zoom en moins double la distance (≈ 2,8 km à 150 km/h)
+  let distance = 500 * pow(2, 16.5 - zoomPourVitesse(vitesseKmh))
+  let centre = cap.map { destination(position, cap: $0, distance: distance * 0.12) } ?? position
+  return CameraCarte(centre: centre, distanceM: distance, cap: cap ?? 0, inclinaison: 50)
+}

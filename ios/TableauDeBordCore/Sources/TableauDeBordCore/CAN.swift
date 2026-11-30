@@ -102,6 +102,7 @@ public struct DonneesTeslogic: Equatable, Sendable {
   public var regulateurKmh: Double??
   public var limiteKmh: Double??
   public var rapport: String?
+  public init() {}
 }
 
 /// Énergies gardées d'un paquet à l'autre (les deux messages 0x352 n'arrivent pas ensemble).

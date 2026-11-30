@@ -145,6 +145,7 @@ public struct DonneesTesla: Equatable, Sendable {
   public var regulateurKmh: Double??
   public var rapport: String?
   public var batteriePct: Double?
+  public init() {}
 }
 
 public func donneesTesla(_ champs: ChampsTesla, _ memoire: inout MemoireTesla, unite: UniteRegulateur = .kmh) -> DonneesTesla {

@@ -8,7 +8,7 @@ let package = Package(
   platforms: [.iOS(.v17), .macOS(.v14)],
   products: [.library(name: "TableauDeBordCore", targets: ["TableauDeBordCore"])],
   targets: [
-    .target(name: "TableauDeBordCore"),
+    .target(name: "TableauDeBordCore", resources: [.process("Ressources")]),
     .testTarget(name: "TableauDeBordCoreTests", dependencies: ["TableauDeBordCore"]),
   ]
 )

@@ -95,3 +95,13 @@ let longue = (0..<80).map { Point(lat: 48 + Double($0) * 0.01, lon: 2.5 + Double
   #expect(zoomPourVitesse(0) == 16.5); #expect(zoomPourVitesse(150) == 14); #expect(zoomPourVitesse(300) == 14)
   #expect(zoomPourVitesse(90) < zoomPourVitesse(50))
 }
+
+@Test("carte : voiture en bas de l'écran, plus large en roulant vite") func camera() {
+  let p = Point(lat: 48, lon: 2)
+  let arret = cameraCarte(position: p, cap: 90, vitesseKmh: 0)
+  #expect(arret.distanceM == 500); #expect(arret.cap == 90)
+  proche(distanceM(p, arret.centre), 60, 1) // centre placé devant la voiture
+  proche(capDeg(p, arret.centre), 90, 0.1)
+  proche(cameraCarte(position: p, cap: 0, vitesseKmh: 150).distanceM, 2828, 1)
+  #expect(cameraCarte(position: p, cap: nil, vitesseKmh: 50).centre == p) // cap inconnu : centré sur la voiture
+}
