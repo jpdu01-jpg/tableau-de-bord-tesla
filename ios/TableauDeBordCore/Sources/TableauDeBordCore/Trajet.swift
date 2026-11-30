@@ -10,6 +10,14 @@ public let pauseParkingMs = 5.0 * 60000 // voiture mise en P ou endormie
 public let pauseSansInfoMs = 10.0 * 60000 // rapport de boîte inconnu
 public let pauseMaxMs = 30.0 * 60000 // arrêt très long : nouveau trajet même sans P connu
 public let vitesseDepartKmh = 5.0
+// Voiture en P (ou endormie) : un déplacement lent est celui du conducteur à pied, téléphone en poche, pas un trajet.
+// Au-delà de cette vitesse, on est forcément dans un véhicule (rapport P périmé : boîtier pas encore reconnecté).
+public let vitessePietonMaxKmh = 20.0
+
+/// Position à ignorer pour le trajet : voiture garée (dernier rapport connu P) et déplacement à allure de piéton.
+public func deplacementAPied(dernierRapport: String?, vitesseKmh: Double?) -> Bool {
+  dernierRapport == "P" && (vitesseKmh ?? 0) < vitessePietonMaxKmh
+}
 
 /// Au redémarrage : faut-il commencer un nouveau trajet ?
 /// - parque : true = mis en P / endormie ; false = rapport connu et jamais P ; nil = inconnu.

@@ -16,6 +16,12 @@ export const PAUSE_SANS_INFO_MS = 10 * 60000; // rapport de boîte inconnu : seu
 // pendant la mise en P, puis reconnecté voiture déjà en D au départ suivant).
 export const PAUSE_MAX_MS = 30 * 60000;
 export const VITESSE_DEPART_KMH = 5; // au-dessus, on roule de nouveau
+// Voiture en P (ou endormie) : un déplacement lent est celui du conducteur à pied, téléphone en poche, pas un trajet.
+// Au-delà de cette vitesse, on est forcément dans un véhicule (rapport P périmé : boîtier pas encore reconnecté).
+export const VITESSE_PIETON_MAX_KMH = 20;
+
+/** Position à ignorer pour le trajet : voiture garée (dernier rapport connu P) et déplacement à allure de piéton. */
+export const deplacementAPied = (dernierRapport, vitesseKmh) => dernierRapport === 'P' && (vitesseKmh ?? 0) < VITESSE_PIETON_MAX_KMH;
 
 /**
  * Au redémarrage : faut-il commencer un nouveau trajet ?

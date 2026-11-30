@@ -97,3 +97,35 @@ private func boitier(rapport: String? = nil, vitesse: Double? = nil, puissance: 
   let r = c.resumePourHistorique(precedent: nil, maintenant: 5 * min)
   #expect(r?.fin == min); proche(r?.distanceKm, 1.11, 0.01)
 }
+
+@Test("conduite : à pied après s'être garé (app restée ouverte) → pas de trajet") func aPied() {
+  #expect(deplacementAPied(dernierRapport: "P", vitesseKmh: 5))
+  #expect(!deplacementAPied(dernierRapport: "P", vitesseKmh: 40)) // en voiture : rapport P périmé
+  #expect(!deplacementAPied(dernierRapport: "D", vitesseKmh: 5))
+  #expect(!deplacementAPied(dernierRapport: nil, vitesseKmh: 5))
+  var c = Conduite()
+  c.recevoirPosition(roule(48, t: 0), maintenant: 0)
+  c.recevoirPosition(roule(48.01, t: min), maintenant: min)
+  c.recevoirBoitier(boitier(rapport: "P"), t: min + 1000)
+  let km = c.trajet.distanceKm
+  // marche à 5 km/h pendant 10 min (≈ 830 m)
+  for i in 1...10 {
+    let p = PositionGPS(lat: 48.01 + Double(i) * 0.00075, lon: 2, precision: 5, vitesse: 1.4, cap: 0, t: min + Double(i) * min)
+    let nouveau = c.recevoirPosition(p, maintenant: p.t)
+    #expect(!nouveau)
+  }
+  #expect(c.trajet.distanceKm == km); #expect(c.trajet.dernierMouvement == min)
+  // retour à la voiture, rapport D : on roule de nouveau, nouveau trajet (garé plus de 5 min)
+  c.recevoirBoitier(boitier(rapport: "D"), t: 12 * min)
+  let nouveau = c.recevoirPosition(roule(48.02, t: 12 * min), maintenant: 12 * min)
+  #expect(nouveau)
+}
+@Test("conduite : voiture endormie puis marche → ignorée") func endormieAPied() {
+  var c = Conduite()
+  c.recevoirPosition(roule(48, t: 0), maintenant: 0)
+  c.recevoirPosition(roule(48.01, t: min), maintenant: min)
+  c.recevoirEtatVoiture("asleep")
+  let p = PositionGPS(lat: 48.02, lon: 2, precision: 5, vitesse: 1.4, cap: 0, t: 20 * min)
+  c.recevoirPosition(p, maintenant: p.t)
+  #expect(c.trajet.dernierMouvement == min)
+}

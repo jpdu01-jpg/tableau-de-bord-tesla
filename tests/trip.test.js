@@ -1,5 +1,5 @@
 import { test, egal, proche } from './harness.js';
-import { Trip, powerKw, instantKwhPer100, nouveauTrajetAuDepart, PAUSE_PARKING_MS, PAUSE_SANS_INFO_MS, PAUSE_MAX_MS } from '../src/lib/trip.js';
+import { Trip, powerKw, instantKwhPer100, nouveauTrajetAuDepart, deplacementAPied, PAUSE_PARKING_MS, PAUSE_SANS_INFO_MS, PAUSE_MAX_MS } from '../src/lib/trip.js';
 
 test('puissance : 400 V × 50 A = 20 kW', () => egal(powerKw(400, 50), 20));
 test('puissance : donnée manquante → null', () => egal(powerKw(400, null), null));
@@ -84,4 +84,12 @@ test('trajet : nouveau trajet au redémarrage selon la durée de l\'arrêt', () 
   egal(nouveauTrajetAuDepart(0, 91 * 60000, false), true);
   egal(nouveauTrajetAuDepart(0, PAUSE_SANS_INFO_MS - 1, null), false); // sans boîtier : feu rouge, bouchon court
   egal(nouveauTrajetAuDepart(0, PAUSE_SANS_INFO_MS, null), true);
+});
+
+test('trajet : à pied après s\'être garé (voiture en P) → ignoré', () => {
+  egal(deplacementAPied('P', 5), true); // marche, téléphone en poche
+  egal(deplacementAPied('P', 19), true); // course, vélo
+  egal(deplacementAPied('P', 40), false); // en voiture : rapport P périmé (boîtier pas encore reconnecté)
+  egal(deplacementAPied('D', 5), false); // en voiture, au pas
+  egal(deplacementAPied(null, 5), false); // rapport inconnu : on ne peut pas savoir
 });

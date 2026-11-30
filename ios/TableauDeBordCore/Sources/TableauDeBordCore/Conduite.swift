@@ -84,6 +84,8 @@ public struct Conduite: Sendable {
 
   /// Depuis le dernier mouvement : true = mise en P ou voiture endormie, false = rapport connu et jamais P, nil = inconnu.
   public private(set) var parque: Bool?
+  /// Dernier rapport de boîte connu (boîtier, Teslemetry ; « P » aussi quand la voiture s'endort).
+  public private(set) var dernierRapport: String?
 
   public init(trajet: Trajet = Trajet()) { self.trajet = trajet }
 
@@ -94,6 +96,8 @@ public struct Conduite: Sendable {
   public mutating func recevoirPosition(_ p: PositionGPS, maintenant: Double) -> Bool {
     position = p
     positionRecueLe = maintenant
+    // Voiture garée et déplacement lent : c'est le conducteur à pied (app restée ouverte), pas un trajet.
+    if deplacementAPied(dernierRapport: dernierRapport, vitesseKmh: (p.vitesse ?? 0) * 3.6) { return false }
     var nouveau = false
     if (p.vitesse ?? 0) * 3.6 >= vitesseDepartKmh {
       // On roule : après un vrai arrêt (garé, voiture endormie, ou longue immobilité), c'est un nouveau trajet.
@@ -110,6 +114,7 @@ public struct Conduite: Sendable {
   /// Rapport de boîte : la mise en P marque la fin probable du trajet. Renvoie true au moment où la voiture se gare.
   @discardableResult
   public mutating func noterRapport(_ r: String) -> Bool {
+    dernierRapport = r
     if r == "P" {
       let vientDeSeGarer = parque != true
       parque = true

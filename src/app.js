@@ -1,5 +1,5 @@
 // Point d'entrée : relie les sources de données, les calculs et l'affichage.
-import { Trip, instantKwhPer100, nouveauTrajetAuDepart, VITESSE_DEPART_KMH } from './lib/trip.js';
+import { Trip, instantKwhPer100, nouveauTrajetAuDepart, deplacementAPied, VITESSE_DEPART_KMH } from './lib/trip.js';
 import { relativeWind } from './lib/wind.js';
 import { startGps } from './sources/gps.js';
 import { SpeedLimitService } from './sources/speedLimit.js';
@@ -51,6 +51,7 @@ const etat = {
   // Depuis le dernier mouvement : true = mise en P ou voiture endormie, false = rapport connu et jamais P, null = inconnu.
   // Sert à décider, au redémarrage, si c'est un nouveau trajet (fin automatique des trajets).
   parque: null,
+  dernierRapport: null, // dernier rapport de boîte connu (boîtier, Teslemetry ; 'P' aussi voiture endormie)
 };
 
 // Le boîtier Teslogic émet plusieurs fois par seconde : au-delà de 3 s sans rien, on revient aux autres sources.
@@ -65,6 +66,8 @@ const cleTrajet = () => (mode === 'demo' ? 'trajet-demo' : 'trajet');
 function surPosition(p) {
   etat.fix = p;
   etat.recuLe = Date.now();
+  // Voiture garée et déplacement lent : c'est le conducteur à pied (app restée ouverte), pas un trajet.
+  if (deplacementAPied(etat.dernierRapport, p.speed * 3.6)) return planifierAffichage();
   if ((p.speed ?? 0) * 3.6 >= VITESSE_DEPART_KMH) {
     // On roule : après un vrai arrêt (garé, voiture endormie, ou longue immobilité), c'est un nouveau trajet.
     if (nouveauTrajetAuDepart(trip.dernierMouvement, p.t, etat.parque)) commencerNouveauTrajet();
@@ -94,6 +97,7 @@ function choisirLimite(p) {
 
 // Rapport de boîte (boîtier, ou simulation) : la mise en P marque la fin probable du trajet.
 function noterRapport(r) {
+  etat.dernierRapport = r;
   if (r === 'P') {
     if (etat.parque !== true) sauvegarderEnLigne(); // le trajet est fini : copie en ligne sans attendre
     etat.parque = true;
