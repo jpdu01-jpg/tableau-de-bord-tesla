@@ -1,12 +1,13 @@
 // Page « Historique des trajets » (historique.html) : affiche tous les trajets de la sauvegarde en ligne, réunis avec
 // ceux de ce navigateur. Affichage uniquement : les calculs viennent de src/lib/.
 import { detailsTrajet, totauxHistorique, historiqueCsv, texteDate, texteHeure } from './lib/historique.js';
-import { fusionnerHistoriques } from './lib/sauvegarde.js';
-import { sauvegardeConfiguree, enregistrerAdresseSauvegarde, enregistrerMotDePasseSauvegarde, recupererHistorique, noterDejaSauvegardes } from './sources/sauvegarde.js';
+import { fusionnerHistoriques, retirerSupprimes } from './lib/sauvegarde.js';
+import { sauvegardeConfiguree, enregistrerAdresseSauvegarde, enregistrerMotDePasseSauvegarde, recupererHistorique, recupererSupprimes, supprimerTrajets, noterDejaSauvegardes } from './sources/sauvegarde.js';
 
 const $ = (id) => document.getElementById(id);
 const nombre = (v, d = 0) => (v == null || !Number.isFinite(v) ? '–' : v.toLocaleString('fr-FR', { minimumFractionDigits: d, maximumFractionDigits: d }));
 const local = () => JSON.parse(localStorage.getItem('historique') || '[]'); // trajets de ce navigateur (pas la démo)
+const enregistrerLocal = (l) => localStorage.setItem('historique', JSON.stringify(l));
 let liste = [];
 
 function afficher() {
@@ -24,7 +25,7 @@ function afficher() {
   const corps = $('lignes');
   corps.replaceChildren();
   if (!liste.length) {
-    const td = Object.assign(document.createElement('td'), { className: 'vide', colSpan: 13, textContent: 'Aucun trajet pour l\'instant.' });
+    const td = Object.assign(document.createElement('td'), { className: 'vide', colSpan: 14, textContent: 'Aucun trajet pour l\'instant.' });
     corps.append(document.createElement('tr')).append(td);
   }
   for (const r of liste) {
@@ -40,6 +41,11 @@ function afficher() {
     ];
     const tr = document.createElement('tr');
     cellules.forEach((texte, i) => tr.append(Object.assign(document.createElement('td'), { textContent: texte, className: i === 3 ? 'texte' : '', title: i === 3 ? texte : '' })));
+    const bouton = Object.assign(document.createElement('button'), { className: 'supprimer', textContent: '🗑', title: 'Supprimer ce trajet' });
+    bouton.onclick = () => supprimer(r);
+    const action = Object.assign(document.createElement('td'), { className: 'action' });
+    action.append(bouton);
+    tr.append(action);
     corps.append(tr);
   }
   $('btn-csv').disabled = !liste.length;
@@ -59,9 +65,11 @@ async function charger() {
   }
   source('Lecture de la sauvegarde en ligne…');
   try {
-    const distant = await recupererHistorique();
+    const [distant, supprimes] = await Promise.all([recupererHistorique(), recupererSupprimes()]);
     noterDejaSauvegardes(distant);
-    liste = fusionnerHistoriques(local(), distant);
+    const nettoye = retirerSupprimes(local(), supprimes); // supprimés depuis un autre appareil
+    if (nettoye !== local()) enregistrerLocal(nettoye);
+    liste = fusionnerHistoriques(nettoye, distant);
     source(`Sauvegarde en ligne · ${liste.length} trajet${liste.length > 1 ? 's' : ''} · lue à ${texteHeure(Date.now())}`);
   } catch (e) {
     liste = local();
@@ -69,6 +77,23 @@ async function charger() {
     source(`${e.message} — affichage des trajets de ce navigateur seulement`, true);
   }
   afficher();
+}
+
+// Suppression d'un trajet : dans la sauvegarde en ligne (si configurée) et dans ce navigateur.
+async function supprimer(r) {
+  const libelle = `${texteDate(r.debut)} ${texteHeure(r.debut)} → ${texteHeure(r.fin)}${r.destination ? ` (${r.destination})` : ''}, ${nombre(r.distanceKm, 1)} km`;
+  if (!confirm(`Supprimer le trajet du ${libelle} ?\nIl sera effacé de la sauvegarde en ligne et de ce navigateur.`)) return;
+  if (sauvegardeConfiguree()) {
+    try {
+      await supprimerTrajets([r.debut]);
+    } catch (e) {
+      return source(`Suppression impossible : ${e.message}`, true);
+    }
+  }
+  enregistrerLocal(local().filter((x) => x.debut !== r.debut));
+  liste = liste.filter((x) => x.debut !== r.debut);
+  afficher();
+  source(`Trajet du ${libelle} supprimé.`);
 }
 
 // Fichier CSV (Excel / Numbers). Sur iPhone : feuille de partage, sinon téléchargement.

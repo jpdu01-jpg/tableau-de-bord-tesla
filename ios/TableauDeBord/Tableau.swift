@@ -158,6 +158,7 @@ final class Tableau {
     m.donnees.batteriePct = v.batteriePct
     m.autopilotActif = v.autopilotActif
     m.tempBatterieC = v.tempBatterieC
+    m.donnees.chauffageBatterie = v.chauffageBatterie
     if let n = v.navigation { m.navigation = n }
     surTesla(m, t: p.t)
   }
@@ -202,7 +203,8 @@ final class Tableau {
     Task {
       do {
         let distant = try await Sauvegarde.recuperer()
-        let avant = Stockage.historique(demo: false)
+        // trajets supprimés depuis la page historique web : retirés de cet iPhone aussi
+        let avant = retirerSupprimes(Stockage.historique(demo: false), await Sauvegarde.supprimes())
         let fusion = fusionnerHistoriques(avant, distant)
         Stockage.enregistrerHistorique(fusion, demo: false)
         if mode == .accueil { historique = fusion }

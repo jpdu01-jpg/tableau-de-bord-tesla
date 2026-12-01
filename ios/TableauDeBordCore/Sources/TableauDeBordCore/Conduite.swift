@@ -43,6 +43,7 @@ public struct Ecran: Equatable, Sendable {
   public var consoInstantanee: Double?
   public var batteriePct: Double?
   public var tempBatterieC: Double?
+  public var chauffageBatterie: Bool // voyant de préchauffage
   public var moyenneKwh100: Double?
   public var distanceKm, energieKwh, dureeS: Double
   public var vent: VentRelatif?
@@ -72,6 +73,7 @@ public struct Conduite: Sendable {
   var regulateurTesla: Double?
   var autopilotTesla: Bool?
   var tempBatterieTesla: Double?
+  var chauffageBatterie = false // BatteryHeaterOn n'est envoyé que quand il change : on garde la dernière valeur
   var batterieTesla: Double?
   var batterieTeslaLe = 0.0
   public private(set) var derniereTesla = -Double.infinity
@@ -144,7 +146,9 @@ public struct Conduite: Sendable {
   /// État de la voiture Teslemetry : endormie ou hors ligne = garée. Renvoie true si elle vient de se garer.
   @discardableResult
   public mutating func recevoirEtatVoiture(_ etat: String) -> Bool {
-    ["asleep", "offline"].contains(etat) ? noterRapport("P") : false
+    guard ["asleep", "offline"].contains(etat) else { return false }
+    chauffageBatterie = false // voiture endormie : plus de chauffage
+    return noterRapport("P")
   }
 
   /// Données Tesla. Renvoie la bascule automatique de l'écran de navigation, s'il y en a une.
@@ -158,6 +162,7 @@ public struct Conduite: Sendable {
     if let r = m.donnees.regulateurKmh { regulateurTesla = r }
     if let a = m.autopilotActif { autopilotTesla = a }
     if let tb = m.tempBatterieC { tempBatterieTesla = tb }
+    if let c = m.donnees.chauffageBatterie { chauffageBatterie = c }
     if let b = m.donnees.batteriePct { batterieTesla = b; batterieTeslaLe = t }
     let avait = navigation.active
     navigation.appliquer(m.navigation)
@@ -192,6 +197,7 @@ public struct Conduite: Sendable {
       consoInstantanee: consoInstantanee(puissanceKw: puissance, vitesseKmh: vitesse),
       batteriePct: b.batteriePct ?? (maintenant - batterieTeslaLe < Self.batterieValideMs ? batterieTesla : nil),
       tempBatterieC: b.tempBatterieC ?? (demo ? tempBatterieTesla : nil),
+      chauffageBatterie: chauffageBatterie,
       moyenneKwh100: trajet.moyenneKwh100,
       distanceKm: trajet.distanceKm,
       energieKwh: trajet.energieKwh,

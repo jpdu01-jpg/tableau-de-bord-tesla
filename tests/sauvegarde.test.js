@@ -1,5 +1,5 @@
 import { test, egal, vrai } from './harness.js';
-import { aEnvoyer, marquerEnvoyes, paquets, fusionnerHistoriques } from '../src/lib/sauvegarde.js';
+import { aEnvoyer, marquerEnvoyes, paquets, fusionnerHistoriques, retirerSupprimes } from '../src/lib/sauvegarde.js';
 import { TAILLE_MAX } from '../src/lib/historique.js';
 
 const t = (debut, fin, extra = {}) => ({ debut, fin, distanceKm: 10, ...extra });
@@ -37,4 +37,12 @@ test('sauvegarde : fusion ignore les données illisibles et limite la taille', (
   const f = fusionnerHistoriques(beaucoup, []);
   egal(f.length, TAILLE_MAX);
   vrai(f[0].debut === TAILLE_MAX + 9);
+});
+
+test('sauvegarde : trajets supprimés retirés (même liste si rien à retirer)', () => {
+  const liste = [t(3, 30), t(2, 20), t(1, 10)];
+  egal(retirerSupprimes(liste, [2]).map((r) => r.debut).join(','), '3,1');
+  egal(retirerSupprimes(liste, [9]), liste);
+  egal(retirerSupprimes(liste, []), liste);
+  egal(retirerSupprimes(liste, null), liste);
 });

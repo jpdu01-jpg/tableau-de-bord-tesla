@@ -54,7 +54,7 @@ struct CompteursCompacts: View {
         }
         .foregroundStyle(e.regulateurKmh != nil ? Color.accent : Color.doux)
         Spacer()
-        Batterie(pct: e.batteriePct, tempC: e.tempBatterieC).scaleEffect(0.85)
+        Batterie(pct: e.batteriePct, tempC: e.tempBatterieC, chauffe: e.chauffageBatterie).scaleEffect(0.85)
       }
       HStack(alignment: .firstTextBaseline) {
         Text(textePuissance(e.puissanceKw)).font(.system(size: 20, weight: .semibold, design: .monospaced))
@@ -200,7 +200,7 @@ struct ColonneGauche: View {
       .foregroundStyle(e.regulateurKmh != nil ? Color.accent : Color.doux)
       .padding(.top, 8)
       Legende("Régulateur")
-      Batterie(pct: e.batteriePct, tempC: e.tempBatterieC).padding(.top, 8)
+      Batterie(pct: e.batteriePct, tempC: e.tempBatterieC, chauffe: e.chauffageBatterie).padding(.top, 8)
       Legende("Batterie")
     }
   }
@@ -224,6 +224,7 @@ struct PanneauLimite: View {
 struct Batterie: View {
   let pct: Double?
   let tempC: Double?
+  var chauffe = false // voyant de préchauffage
   var couleur: Color {
     guard let pct else { return .doux }
     return pct <= 10 ? .rouge : pct <= 20 ? .ambre : .vert
@@ -242,6 +243,11 @@ struct Batterie: View {
         // sous 20 °C la recharge rapide est bridée ; vers 30 °C et plus, la batterie est préchauffée
         Text("· \(nombre(tempC)) °C").font(.system(size: 18)).lineLimit(1).fixedSize()
           .foregroundStyle(tempC < 20 ? Color.accent : tempC >= 30 ? Color.ambre : Color.texte)
+      }
+      if chauffe {
+        // orange qui pulse doucement tant que le chauffage de la batterie est en marche
+        Image(systemName: "heat.waves").font(.system(size: 18)).foregroundStyle(Color.ambre)
+          .symbolEffect(.pulse).accessibilityLabel("Préchauffage batterie")
       }
     }
     .foregroundStyle(Color.texte)

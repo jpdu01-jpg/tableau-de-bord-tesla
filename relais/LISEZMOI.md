@@ -60,6 +60,9 @@ protégé par un **mot de passe**, enregistré comme secret dans Cloudflare (jam
 - Sur un autre appareil (Mac, iPad) ou après avoir vidé Safari : saisir la même adresse et le même mot de passe,
   puis **Récupérer la sauvegarde**. Les trajets sont réunis avec ceux déjà présents, sans doublon.
 - « Effacer » dans l'historique n'efface que le téléphone : la sauvegarde en ligne est conservée.
+- Un trajet se supprime un par un dans la page « Voir tous les trajets » (bouton 🗑) : il est effacé de la sauvegarde
+  en ligne et de ce navigateur, et noté comme supprimé pour que les autres appareils (app iPhone) le retirent aussi.
+  Cette fonction demande la version du Worker du 30/11/2026 ou plus récente (recopier `sauvegarde-worker.js`).
 - Les trajets du mode démonstration ne sont jamais envoyés.
 - Changer de mot de passe : modifier le secret `MOT_DE_PASSE` dans Cloudflare, puis le saisir de nouveau dans l'app.
 

@@ -125,3 +125,10 @@ private func t(_ debut: Double, _ fin: Double, _ destination: String? = nil) -> 
   ancien.arrondirHeures()
   #expect(ancien.debut == 2); #expect(ancien.dernierMouvement == 2)
 }
+
+@Test("sauvegarde : trajets supprimés retirés") func supprimes() {
+  let liste = [t(3, 30), t(2, 20), t(1, 10)]
+  #expect(retirerSupprimes(liste, [2]).map(\.debut) == [3, 1])
+  #expect(retirerSupprimes(liste, []) == liste)
+  #expect(retirerSupprimes(liste, [9]) == liste)
+}

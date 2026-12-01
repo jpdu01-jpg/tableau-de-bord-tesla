@@ -32,6 +32,7 @@ public let champsTeslemetry = [
   "RouteTrafficMinutesDelay", "ExpectedEnergyPercentAtTripArrival",
   "BatteryLevel", "PackVoltage", "PackCurrent",
   "Gear", // rapport de boîte : la mise en P coupe les trajets même sans boîtier
+  "BatteryHeaterOn", // chauffage de la batterie (voyant de préchauffage) : envoyé seulement quand il change
 ]
 
 /// Au démarrage, Teslemetry renvoie d'abord les dernières valeurs connues (cache) : au-delà de 10 min, on les ignore.
@@ -145,6 +146,7 @@ public struct DonneesTesla: Equatable, Sendable {
   public var regulateurKmh: Double??
   public var rapport: String?
   public var batteriePct: Double?
+  public var chauffageBatterie: Bool? // nil = pas reçu dans ce message
   public init() {}
 }
 
@@ -165,6 +167,8 @@ public func donneesTesla(_ champs: ChampsTesla, _ memoire: inout MemoireTesla, u
   }
   // Rapport de boîte : la mise en P marque la fin du trajet.
   if let r = champs["Gear"]?.texte, ["P", "R", "N", "D"].contains(r) { d.rapport = r }
+  // Chauffage de la batterie en marche (préchauffage avant un Superchargeur, ou batterie froide)
+  if let c = champs["BatteryHeaterOn"] { d.chauffageBatterie = c == .booleen(true) }
   // BatteryLevel n'est envoyé que quand il varie d'au moins 1 % : en attendant, on affiche Soc.
   if let b = champs["BatteryLevel"]?.nombre {
     memoire.niveauRecu = true

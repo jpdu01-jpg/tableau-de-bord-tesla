@@ -25,6 +25,12 @@ test('données : régulateur absent ou à 0 → null', () => {
   vrai(!('cruiseKmh' in donneesTesla({ BatteryLevel: 60 }, {})));
 });
 test('données : batterie', () => egal(donneesTesla({ BatteryLevel: 64 }, {}).batteryPct, 64));
+test('données : chauffage batterie (voyant de préchauffage)', () => {
+  egal(donneesTesla({ BatteryHeaterOn: true }, {}).chauffageBatterie, true);
+  egal(donneesTesla({ BatteryHeaterOn: false }, {}).chauffageBatterie, false);
+  egal(donneesTesla({ BatteryHeaterOn: null }, {}).chauffageBatterie, false); // valeur inconnue : voyant éteint
+  vrai(!('chauffageBatterie' in donneesTesla({ BatteryLevel: 60 }, {}))); // champ absent : on garde l'état connu
+});
 test('unité régulateur : 130 à 128 km/h GPS → km/h', () => egal(devinerUniteRegulateur(130, 128), 'kmh'));
 test('unité régulateur : 80 à 128 km/h GPS → mph', () => egal(devinerUniteRegulateur(80, 128), 'mph'));
 test('unité régulateur : vitesse loin de la consigne (pas engagé) → null', () => egal(devinerUniteRegulateur(80, 90), null));

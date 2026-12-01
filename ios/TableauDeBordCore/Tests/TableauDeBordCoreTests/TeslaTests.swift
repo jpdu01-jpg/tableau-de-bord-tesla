@@ -30,6 +30,14 @@ private func champs(_ e: EvenementTeslemetry) -> ChampsTesla {
   #expect(donneesTesla(["Gear": .texte("Invalid")], &m).rapport == nil)
   #expect(donneesTesla(["Gear": .nul], &m).rapport == nil)
 }
+
+@Test("Teslemetry : chauffage batterie (voyant de préchauffage)") func tmChauffage() {
+  var m = MemoireTesla()
+  #expect(donneesTesla(champs(interpreterTeslemetry(message(["BatteryHeaterOn": true]), vin: vin, maintenantMs: t0)), &m).chauffageBatterie == true)
+  #expect(donneesTesla(["BatteryHeaterOn": .booleen(false)], &m).chauffageBatterie == false)
+  #expect(donneesTesla(["BatteryHeaterOn": .nul], &m).chauffageBatterie == false) // valeur inconnue : voyant éteint
+  #expect(donneesTesla(["BatteryLevel": .nombre(60)], &m).chauffageBatterie == nil) // champ absent : on garde l'état connu
+}
 @Test("Teslemetry : message de données décodé") func tmMessage() {
   let e = interpreterTeslemetry(message(["PackVoltage": 380, "PackCurrent": 50, "DestinationName": "Arpajon", "MinutesToArrival": 16.3]), vin: vin, maintenantMs: t0)
   guard case .donnees(let c, let t, let cache) = e else { Issue.record("pas des données"); return }

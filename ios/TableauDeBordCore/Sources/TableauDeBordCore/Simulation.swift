@@ -31,6 +31,7 @@ public struct MessageDemo: Sendable {
   public var autopilotActif: Bool
   public var batteriePct: Double? // une fois par minute, comme la Tesla
   public var tempBatterieC: Double?
+  public var chauffageBatterie: Bool? // voyant de préchauffage (en réel : Teslemetry BatteryHeaterOn)
   public var navigation: ChangementsNavigation? // une fois par minute, après 15 s
 }
 
@@ -108,6 +109,7 @@ public struct Simulation: Sendable {
     if t - derniereBatterie >= 60000 {
       msg.batteriePct = arrondiJS(batterie)
       msg.tempBatterieC = min(40, 12 + (t - debut) / 60000) // préchauffage en route, de 12 à 40 °C
+      msg.chauffageBatterie = msg.tempBatterieC! < 40
       derniereBatterie = t
     }
     if t - debut >= Self.navApresS * 1000 && t - derniereNav >= 60000 {

@@ -13,8 +13,8 @@ import { lireJetonTeslemetry, enregistrerJetonTeslemetry, lireRelaisTeslemetry, 
 import { resumerConfigTeslemetry } from './lib/teslemetry.js';
 import { Simulation } from './sources/simulation.js';
 import { resumeTrajet, majHistorique, historiqueCsv, texteDate, texteHeure } from './lib/historique.js';
-import { fusionnerHistoriques } from './lib/sauvegarde.js';
-import { sauvegardeConfiguree, derniereSauvegarde, lireAdresseSauvegarde, enregistrerAdresseSauvegarde, enregistrerMotDePasseSauvegarde, envoyerHistorique, recupererHistorique, noterDejaSauvegardes } from './sources/sauvegarde.js';
+import { fusionnerHistoriques, retirerSupprimes } from './lib/sauvegarde.js';
+import { sauvegardeConfiguree, derniereSauvegarde, lireAdresseSauvegarde, enregistrerAdresseSauvegarde, enregistrerMotDePasseSauvegarde, envoyerHistorique, recupererHistorique, recupererSupprimes, noterDejaSauvegardes } from './sources/sauvegarde.js';
 import { construire, afficher, afficherModeNavigation, afficherHistorique } from './ui.js';
 
 const params = new URLSearchParams(location.search);
@@ -121,7 +121,10 @@ function connecterTeslogic(choisir = false) {
 function surTesla(d) {
   if ('etatVoiture' in d) {
     // Teslemetry : voiture endormie ou hors ligne = garée (le trajet est fini)
-    if (['asleep', 'offline'].includes(d.etatVoiture)) noterRapport('P');
+    if (['asleep', 'offline'].includes(d.etatVoiture)) {
+      noterRapport('P');
+      etat.chauffageBatterie = false; // voiture endormie : plus de chauffage
+    }
     return;
   }
   if (d.rapport) noterRapport(d.rapport); // mode démo
@@ -131,6 +134,7 @@ function surTesla(d) {
   }
   if ('cruiseKmh' in d) etat.cruiseKmh = d.cruiseKmh;
   if ('batteryTempC' in d) etat.batteryTempC = d.batteryTempC; // mode démo seulement
+  if ('chauffageBatterie' in d) etat.chauffageBatterie = d.chauffageBatterie; // envoyé seulement quand il change
   if ('autopilotActif' in d) etat.autopilotActif = d.autopilotActif; // mode démo seulement (en réel : boîtier Teslogic)
   if (d.batteryPct != null) {
     etat.batteryPct = d.batteryPct;
@@ -190,6 +194,7 @@ function calculerEcran() {
     instantKwh100: instantKwhPer100(powerKw, speedKmh),
     batteryPct: can.batteryPct ?? (horlogeTesla - etat.batteryT < 10 * 60000 ? etat.batteryPct : null), // masqué si plus vieux que 10 min
     batteryTempC: can.batteryTempC ?? (mode === 'reel' ? null : etat.batteryTempC),
+    chauffageBatterie: etat.chauffageBatterie === true,
     moyenneKwh100: trip.moyenneKwhPer100,
     distanceKm: trip.distanceKm,
     energieKwh: trip.energieKwh,
@@ -326,9 +331,9 @@ async function sauvegarderEnLigne(manuel = false) {
 
 async function recupererSauvegarde() {
   try {
-    const distant = await recupererHistorique();
+    const [distant, supprimes] = await Promise.all([recupererHistorique(), recupererSupprimes()]);
     noterDejaSauvegardes(distant); // inutile de les renvoyer
-    const avant = lireHistoriqueReel();
+    const avant = retirerSupprimes(lireHistoriqueReel(), supprimes); // trajets supprimés depuis la page historique
     const fusion = fusionnerHistoriques(avant, distant);
     localStorage.setItem('historique', JSON.stringify(fusion));
     preparerAccueil();

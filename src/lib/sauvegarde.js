@@ -37,3 +37,14 @@ export function fusionnerHistoriques(local, distant) {
   }
   return [...parDebut.values()].sort((a, b) => b.debut - a.debut).slice(0, TAILLE_MAX);
 }
+
+/**
+ * Retire les trajets supprimés (liste des heures de départ, tenue par la sauvegarde en ligne). Renvoie la même liste
+ * si rien n'est retiré, sinon une nouvelle liste.
+ */
+export function retirerSupprimes(liste, supprimes) {
+  if (!supprimes?.length) return liste;
+  const s = new Set(supprimes);
+  const reste = liste.filter((r) => !s.has(r.debut));
+  return reste.length === liste.length ? liste : reste;
+}

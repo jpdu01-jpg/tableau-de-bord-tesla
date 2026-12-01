@@ -13,6 +13,7 @@ export const CHAMPS_TESLEMETRY = [
   'RouteTrafficMinutesDelay', 'ExpectedEnergyPercentAtTripArrival',
   'BatteryLevel', 'PackVoltage', 'PackCurrent',
   'Gear', // rapport de boîte : la mise en P coupe les trajets même sans boîtier (quelques signaux par trajet)
+  'BatteryHeaterOn', // chauffage de la batterie (voyant de préchauffage) : envoyé seulement quand il change
 ];
 
 // Au démarrage, Teslemetry renvoie d'abord les dernières valeurs connues (cache). Au-delà de cet âge, elles ne

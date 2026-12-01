@@ -23,10 +23,10 @@ export function enregistrerMotDePasseSauvegarde(mdp) {
   else localStorage.removeItem(CLE_MDP);
 }
 
-async function appeler(methode, corps) {
+async function appeler(methode, corps, chemin = '/trajets') {
   let rep;
   try {
-    rep = await fetch(`${lireAdresseSauvegarde()}/trajets`, {
+    rep = await fetch(`${lireAdresseSauvegarde()}${chemin}`, {
       method: methode,
       headers: { Authorization: `Bearer ${localStorage.getItem(CLE_MDP)}`, 'Content-Type': 'application/json' },
       body: corps == null ? undefined : JSON.stringify(corps),
@@ -74,3 +74,26 @@ export function noterDejaSauvegardes(lot) {
 
 /** Tous les trajets de la sauvegarde. */
 export const recupererHistorique = () => appeler('GET');
+
+/** Heures de départ des trajets supprimés (liste vide si le Worker n'a pas encore la suppression). */
+export async function recupererSupprimes() {
+  try {
+    return await appeler('GET', null, '/supprimes');
+  } catch (e) {
+    if (/404|Adresse inconnue/.test(e.message)) return []; // ancienne version du Worker
+    throw e;
+  }
+}
+
+/** Supprime des trajets de la sauvegarde en ligne (liste d'heures de départ). */
+export async function supprimerTrajets(debuts) {
+  try {
+    return await appeler('DELETE', debuts);
+  } catch (e) {
+    // ancienne version du Worker : 404 / 405, ou refus de la méthode DELETE par le navigateur (« injoignable »)
+    if (/404|405|Adresse inconnue|Méthode refusée|injoignable/.test(e.message)) {
+      throw new Error(`${e.message}. Si le réseau fonctionne, le Worker ne sait pas encore supprimer : recopie sauvegarde-worker.js dans Cloudflare (voir relais/LISEZMOI.md)`);
+    }
+    throw e;
+  }
+}

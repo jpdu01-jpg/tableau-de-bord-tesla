@@ -48,8 +48,8 @@ enum Sauvegarde {
     Reglages.adresseSauvegarde = a
   }
 
-  private static func appeler(_ methode: String, corps: Data? = nil) async throws -> Data {
-    guard let url = URL(string: "\(Reglages.adresseSauvegarde)/trajets") else { throw ErreurSauvegarde.injoignable }
+  private static func appeler(_ methode: String, corps: Data? = nil, chemin: String = "/trajets") async throws -> Data {
+    guard let url = URL(string: "\(Reglages.adresseSauvegarde)\(chemin)") else { throw ErreurSauvegarde.injoignable }
     var r = URLRequest(url: url)
     r.httpMethod = methode
     r.timeoutInterval = 20
@@ -89,5 +89,11 @@ enum Sauvegarde {
     let liste = lireTrajets(try await appeler("GET"))
     envoyes = marquerEnvoyes(envoyes, liste)
     return liste
+  }
+
+  /// Heures de départ des trajets supprimés (page historique web). Vide si le Worker n'a pas encore la suppression.
+  static func supprimes() async -> [Double] {
+    guard let d = try? await appeler("GET", chemin: "/supprimes") else { return [] }
+    return (try? JSONDecoder().decode([Double].self, from: d)) ?? []
   }
 }

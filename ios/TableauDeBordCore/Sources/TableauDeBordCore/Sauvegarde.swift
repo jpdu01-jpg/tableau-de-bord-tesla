@@ -43,3 +43,10 @@ public func lireTrajets(_ donnees: Data) -> [ResumeTrajet] {
     return try? JSONDecoder().decode(ResumeTrajet.self, from: d)
   }
 }
+
+/// Retire les trajets supprimés (heures de départ, liste tenue par la sauvegarde en ligne).
+public func retirerSupprimes(_ liste: [ResumeTrajet], _ supprimes: [Double]) -> [ResumeTrajet] {
+  guard !supprimes.isEmpty else { return liste }
+  let s = Set(supprimes)
+  return liste.filter { !s.contains($0.debut) }
+}

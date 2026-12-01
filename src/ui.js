@@ -111,6 +111,7 @@ export function afficher(e) {
   temp.textContent = e.batteryTempC == null ? '' : `· ${nombre(e.batteryTempC)} °C`;
   temp.classList.toggle('froide', e.batteryTempC != null && e.batteryTempC < BATTERIE_FROIDE_C);
   temp.classList.toggle('chaude', e.batteryTempC != null && e.batteryTempC >= BATTERIE_CHAUDE_C);
+  $('batterie-chauffe').toggleAttribute('hidden', !e.chauffageBatterie); // voyant de préchauffage (dessin SVG)
 
   // Puissance : l'arc part du zéro et va vers la valeur (à gauche = récupération)
   const angleZero = P.debut + fractionPuissance(0) * 180;
