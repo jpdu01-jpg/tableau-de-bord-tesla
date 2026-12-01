@@ -98,8 +98,10 @@ public struct Conduite: Sendable {
   public mutating func recevoirPosition(_ p: PositionGPS, maintenant: Double) -> Bool {
     position = p
     positionRecueLe = maintenant
-    // Voiture garée et déplacement lent : c'est le conducteur à pied (app restée ouverte), pas un trajet.
-    if deplacementAPied(dernierRapport: dernierRapport, vitesseKmh: (p.vitesse ?? 0) * 3.6) { return false }
+    // Voiture garée et déplacement lent, ou boîtier hors de portée : c'est le conducteur sans sa voiture
+    // (à pied, en RER… app restée ouverte), pas un trajet.
+    let boitierPerdu = dernierBoitier.isFinite && !boitierRecent(maintenant)
+    if deplacementAPied(dernierRapport: dernierRapport, vitesseKmh: (p.vitesse ?? 0) * 3.6, boitierPerdu: boitierPerdu) { return false }
     var nouveau = false
     if (p.vitesse ?? 0) * 3.6 >= vitesseDepartKmh {
       // On roule : après un vrai arrêt (garé, voiture endormie, ou longue immobilité), c'est un nouveau trajet.

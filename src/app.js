@@ -66,8 +66,10 @@ const cleTrajet = () => (mode === 'demo' ? 'trajet-demo' : 'trajet');
 function surPosition(p) {
   etat.fix = p;
   etat.recuLe = Date.now();
-  // Voiture garée et déplacement lent : c'est le conducteur à pied (app restée ouverte), pas un trajet.
-  if (deplacementAPied(etat.dernierRapport, p.speed * 3.6)) return planifierAffichage();
+  // Voiture garée et déplacement lent, ou boîtier hors de portée : c'est le conducteur sans sa voiture
+  // (à pied, en RER… app restée ouverte), pas un trajet.
+  const boitierPerdu = mode === 'reel' && etat.canT > 0 && !canRecente();
+  if (deplacementAPied(etat.dernierRapport, p.speed * 3.6, boitierPerdu)) return planifierAffichage();
   if ((p.speed ?? 0) * 3.6 >= VITESSE_DEPART_KMH) {
     // On roule : après un vrai arrêt (garé, voiture endormie, ou longue immobilité), c'est un nouveau trajet.
     if (nouveauTrajetAuDepart(trip.dernierMouvement, p.t, etat.parque)) commencerNouveauTrajet();

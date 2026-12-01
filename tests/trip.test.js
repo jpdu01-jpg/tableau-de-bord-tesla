@@ -93,3 +93,9 @@ test('trajet : à pied après s\'être garé (voiture en P) → ignoré', () => 
   egal(deplacementAPied('D', 5), false); // en voiture, au pas
   egal(deplacementAPied(null, 5), false); // rapport inconnu : on ne peut pas savoir
 });
+test('garé en P et boîtier hors de portée : déplacement rapide ignoré (RER, train)', () => {
+  egal(deplacementAPied('P', 90, true), true); // le téléphone a quitté la voiture
+  egal(deplacementAPied('P', 90, false), false); // boîtier toujours là (ou jamais connecté) : règle de vitesse seule
+  egal(deplacementAPied('D', 90, true), false); // en D : on roule, même si le boîtier s'est tu
+  egal(deplacementAPied(null, 90, true), false);
+});

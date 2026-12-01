@@ -20,8 +20,13 @@ export const VITESSE_DEPART_KMH = 5; // au-dessus, on roule de nouveau
 // Au-delà de cette vitesse, on est forcément dans un véhicule (rapport P périmé : boîtier pas encore reconnecté).
 export const VITESSE_PIETON_MAX_KMH = 20;
 
-/** Position à ignorer pour le trajet : voiture garée (dernier rapport connu P) et déplacement à allure de piéton. */
-export const deplacementAPied = (dernierRapport, vitesseKmh) => dernierRapport === 'P' && (vitesseKmh ?? 0) < VITESSE_PIETON_MAX_KMH;
+/**
+ * Position à ignorer pour le trajet : voiture garée (dernier rapport connu P) et déplacement à allure de piéton,
+ * ou à n'importe quelle vitesse si le boîtier ne répond plus (`boitierPerdu` : entendu puis plus rien) : le téléphone
+ * a quitté la voiture (train, RER, voiture d'un ami…). Le rapport D (boîtier revenu ou Teslemetry) relance le trajet.
+ */
+export const deplacementAPied = (dernierRapport, vitesseKmh, boitierPerdu = false) =>
+  dernierRapport === 'P' && (boitierPerdu || (vitesseKmh ?? 0) < VITESSE_PIETON_MAX_KMH);
 
 /**
  * Au redémarrage : faut-il commencer un nouveau trajet ?

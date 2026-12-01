@@ -15,8 +15,10 @@ public let vitesseDepartKmh = 5.0
 public let vitessePietonMaxKmh = 20.0
 
 /// Position à ignorer pour le trajet : voiture garée (dernier rapport connu P) et déplacement à allure de piéton.
-public func deplacementAPied(dernierRapport: String?, vitesseKmh: Double?) -> Bool {
-  dernierRapport == "P" && (vitesseKmh ?? 0) < vitessePietonMaxKmh
+/// Ou à n'importe quelle vitesse si le boîtier ne répond plus (`boitierPerdu` : entendu puis plus rien) : le téléphone
+/// a quitté la voiture (train, RER…). Le rapport D (boîtier revenu ou Teslemetry) relance le trajet.
+public func deplacementAPied(dernierRapport: String?, vitesseKmh: Double?, boitierPerdu: Bool = false) -> Bool {
+  dernierRapport == "P" && (boitierPerdu || (vitesseKmh ?? 0) < vitessePietonMaxKmh)
 }
 
 /// Au redémarrage : faut-il commencer un nouveau trajet ?

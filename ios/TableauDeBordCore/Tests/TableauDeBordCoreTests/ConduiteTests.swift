@@ -21,6 +21,7 @@ private func boitier(rapport: String? = nil, vitesse: Double? = nil, puissance: 
   d.recevoirPosition(roule(48, t: 0), maintenant: 0)
   d.recevoirPosition(roule(48.001, t: 5000), maintenant: 5000)
   d.recevoirBoitier(boitier(rapport: "P"), t: 6000)
+  d.recevoirBoitier(boitier(rapport: "D"), t: 5000 + 6 * min) // on repart : le boîtier passe en D
   let nouveau = d.recevoirPosition(roule(48.002, t: 5000 + 6 * min), maintenant: 5000 + 6 * min)
   #expect(nouveau)
   #expect(d.trajet.distanceM == 0) // trajet neuf
@@ -118,6 +119,25 @@ private func boitier(rapport: String? = nil, vitesse: Double? = nil, puissance: 
   // retour à la voiture, rapport D : on roule de nouveau, nouveau trajet (garé plus de 5 min)
   c.recevoirBoitier(boitier(rapport: "D"), t: 12 * min)
   let nouveau = c.recevoirPosition(roule(48.02, t: 12 * min), maintenant: 12 * min)
+  #expect(nouveau)
+}
+@Test("conduite : garé en P, boîtier hors de portée, puis RER → ignoré") func rer() {
+  #expect(deplacementAPied(dernierRapport: "P", vitesseKmh: 90, boitierPerdu: true))
+  #expect(!deplacementAPied(dernierRapport: "D", vitesseKmh: 90, boitierPerdu: true))
+  var c = Conduite()
+  c.recevoirPosition(roule(48, t: 0), maintenant: 0)
+  c.recevoirPosition(roule(48.01, t: min), maintenant: min)
+  c.recevoirBoitier(boitier(rapport: "P"), t: min + 1000) // garé à la gare, puis le boîtier ne répond plus
+  let km = c.trajet.distanceKm
+  for i in 1...5 { // RER à 90 km/h
+    let p = PositionGPS(lat: 48.01 + Double(i) * 0.02, lon: 2, precision: 5, vitesse: 25, cap: 0, t: 10 * min + Double(i) * min)
+    let nouveau = c.recevoirPosition(p, maintenant: p.t)
+    #expect(!nouveau)
+  }
+  #expect(c.trajet.distanceKm == km)
+  // retour à la voiture : le boîtier revient en D, nouveau trajet
+  c.recevoirBoitier(boitier(rapport: "D"), t: 120 * min)
+  let nouveau = c.recevoirPosition(roule(48.2, t: 120 * min), maintenant: 120 * min)
   #expect(nouveau)
 }
 @Test("conduite : voiture endormie puis marche → ignorée") func endormieAPied() {
