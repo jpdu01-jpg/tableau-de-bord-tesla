@@ -12,6 +12,7 @@ public struct ResumeTrajet: Equatable, Codable, Sendable {
   public var kmTemp = 0.0, sommeTemp = 0.0
   public var tempMin: Double?, tempMax: Double?
   public var kmVent = 0.0, sommeVent = 0.0, sommeVentFace = 0.0
+  public var kmTempBatterie = 0.0, sommeTempBatterie = 0.0 // cellules les plus froides (boîtier)
   public var debut: Double
   public var fin: Double
   public var distanceKm: Double
@@ -25,7 +26,7 @@ public struct ResumeTrajet: Equatable, Codable, Sendable {
   }
 
   enum CodingKeys: String, CodingKey {
-    case kmTemp, sommeTemp, tempMin, tempMax, kmVent, sommeVent, sommeVentFace
+    case kmTemp, sommeTemp, tempMin, tempMax, kmVent, sommeVent, sommeVentFace, kmTempBatterie, sommeTempBatterie
     case debut, fin, distanceKm, energieKwh, batterieDebutPct, batterieFinPct, destination
   }
 
@@ -44,6 +45,8 @@ public struct ResumeTrajet: Equatable, Codable, Sendable {
     kmVent = try c.decodeIfPresent(Double.self, forKey: .kmVent) ?? 0
     sommeVent = try c.decodeIfPresent(Double.self, forKey: .sommeVent) ?? 0
     sommeVentFace = try c.decodeIfPresent(Double.self, forKey: .sommeVentFace) ?? 0
+    kmTempBatterie = try c.decodeIfPresent(Double.self, forKey: .kmTempBatterie) ?? 0
+    sommeTempBatterie = try c.decodeIfPresent(Double.self, forKey: .sommeTempBatterie) ?? 0
     batterieDebutPct = try c.decodeIfPresent(Double.self, forKey: .batterieDebutPct)
     batterieFinPct = try c.decodeIfPresent(Double.self, forKey: .batterieFinPct)
     destination = try c.decodeIfPresent(String.self, forKey: .destination)
@@ -59,11 +62,14 @@ public struct MesuresTrajet: Sendable {
   public var ventKmh: Double?
   /// Composante de face (positive = vent de face, négative = arrière).
   public var ventFaceKmh: Double?
+  /// Température des cellules les plus froides (boîtier Teslogic).
+  public var temperatureBatterie: Double?
   public init(debut: Double, maintenant: Double, distanceKm: Double, energieKwh: Double, batteriePct: Double? = nil,
-              destination: String? = nil, temperature: Double? = nil, ventKmh: Double? = nil, ventFaceKmh: Double? = nil) {
+              destination: String? = nil, temperature: Double? = nil, ventKmh: Double? = nil, ventFaceKmh: Double? = nil,
+              temperatureBatterie: Double? = nil) {
     self.debut = debut; self.maintenant = maintenant; self.distanceKm = distanceKm; self.energieKwh = energieKwh
     self.batteriePct = batteriePct; self.destination = destination; self.temperature = temperature
-    self.ventKmh = ventKmh; self.ventFaceKmh = ventFaceKmh
+    self.ventKmh = ventKmh; self.ventFaceKmh = ventFaceKmh; self.temperatureBatterie = temperatureBatterie
   }
 }
 
@@ -76,6 +82,7 @@ public func resumeTrajet(_ precedent: ResumeTrajet?, _ m: MesuresTrajet) -> Resu
   let p = precedent
   let avecTemp = m.temperature != nil && km > 0
   let avecVent = m.ventKmh != nil && m.ventFaceKmh != nil && km > 0
+  let avecTempBatterie = m.temperatureBatterie != nil && km > 0
   r.kmTemp = (p?.kmTemp ?? 0) + (avecTemp ? km : 0)
   r.sommeTemp = (p?.sommeTemp ?? 0) + (avecTemp ? m.temperature! * km : 0)
   r.tempMin = m.temperature.map { min($0, p?.tempMin ?? .infinity) } ?? p?.tempMin
@@ -83,6 +90,8 @@ public func resumeTrajet(_ precedent: ResumeTrajet?, _ m: MesuresTrajet) -> Resu
   r.kmVent = (p?.kmVent ?? 0) + (avecVent ? km : 0)
   r.sommeVent = (p?.sommeVent ?? 0) + (avecVent ? m.ventKmh! * km : 0)
   r.sommeVentFace = (p?.sommeVentFace ?? 0) + (avecVent ? m.ventFaceKmh! * km : 0)
+  r.kmTempBatterie = (p?.kmTempBatterie ?? 0) + (avecTempBatterie ? km : 0)
+  r.sommeTempBatterie = (p?.sommeTempBatterie ?? 0) + (avecTempBatterie ? m.temperatureBatterie! * km : 0)
   r.batterieDebutPct = p?.batterieDebutPct ?? m.batteriePct
   r.batterieFinPct = m.batteriePct ?? p?.batterieFinPct
   r.destination = m.destination ?? p?.destination
@@ -98,6 +107,7 @@ public func majHistorique(_ liste: [ResumeTrajet], _ resume: ResumeTrajet) -> [R
 public struct DetailsTrajet: Equatable, Sendable {
   public var dureeMin: Double
   public var kwh100, vitesseMoyKmh, batterieUtiliseePct, temperatureMoy, ventMoyKmh, ventFaceMoyKmh: Double?
+  public var temperatureBatterieMoy: Double?
 }
 
 /// Valeurs calculées d'un trajet, pour l'affichage et l'export.
@@ -110,7 +120,8 @@ public func detailsTrajet(_ r: ResumeTrajet) -> DetailsTrajet {
     batterieUtiliseePct: r.batterieDebutPct.flatMap { d in r.batterieFinPct.map { d - $0 } },
     temperatureMoy: r.kmTemp > 0 ? r.sommeTemp / r.kmTemp : nil,
     ventMoyKmh: r.kmVent > 0 ? r.sommeVent / r.kmVent : nil,
-    ventFaceMoyKmh: r.kmVent > 0 ? r.sommeVentFace / r.kmVent : nil
+    ventFaceMoyKmh: r.kmVent > 0 ? r.sommeVentFace / r.kmVent : nil,
+    temperatureBatterieMoy: r.kmTempBatterie > 0 ? r.sommeTempBatterie / r.kmTempBatterie : nil
   )
 }
 
@@ -157,7 +168,7 @@ func texteCsv(_ v: String?) -> String {
 public let entetesCsv = [
   "Date", "Départ", "Arrivée", "Durée (min)", "Distance (km)", "Énergie (kWh)", "Consommation (kWh/100 km)",
   "Vitesse moyenne (km/h)", "Batterie départ (%)", "Batterie arrivée (%)", "Batterie utilisée (%)",
-  "Température moyenne (°C)", "Température min (°C)", "Température max (°C)", "Vent moyen (km/h)",
+  "Température moyenne (°C)", "Température min (°C)", "Température max (°C)", "Température batterie moyenne (°C)", "Vent moyen (km/h)",
   "Vent de face moyen (km/h, négatif = arrière)", "Destination",
 ]
 
@@ -169,7 +180,7 @@ public func historiqueCsv(_ liste: [ResumeTrajet]) -> String {
       texteDate(r.debut), texteHeure(r.debut), texteHeure(r.fin), nombreCsv(d.dureeMin, 0), nombreCsv(r.distanceKm, 1),
       nombreCsv(r.energieKwh, 2), nombreCsv(d.kwh100, 1), nombreCsv(d.vitesseMoyKmh, 0), nombreCsv(r.batterieDebutPct, 0),
       nombreCsv(r.batterieFinPct, 0), nombreCsv(d.batterieUtiliseePct, 0), nombreCsv(d.temperatureMoy, 1), nombreCsv(r.tempMin, 1),
-      nombreCsv(r.tempMax, 1), nombreCsv(d.ventMoyKmh, 0), nombreCsv(d.ventFaceMoyKmh, 0), texteCsv(r.destination),
+      nombreCsv(r.tempMax, 1), nombreCsv(d.temperatureBatterieMoy, 1), nombreCsv(d.ventMoyKmh, 0), nombreCsv(d.ventFaceMoyKmh, 0), texteCsv(r.destination),
     ].joined(separator: ";")
   }
   return ([entetesCsv.joined(separator: ";")] + lignes).joined(separator: "\r\n") + "\r\n"

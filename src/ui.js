@@ -227,6 +227,7 @@ export function afficherHistorique(liste, demo) {
     const batterie = r.batterieDebutPct != null ? ` · ${r.batterieDebutPct} → ${r.batterieFinPct} %` : '';
     const meteo = [
       d.temperatureMoy != null ? `${nombre(d.temperatureMoy)} °C` : null,
+      d.temperatureBatterieMoy != null ? `batterie ${nombre(d.temperatureBatterieMoy)} °C` : null,
       d.ventFaceMoyKmh != null ? `vent ${d.ventFaceMoyKmh >= 0 ? 'de face' : 'arrière'} ${nombre(Math.abs(d.ventFaceMoyKmh))} km/h` : null,
     ].filter(Boolean).join(' · ');
     const li = document.createElement('li');

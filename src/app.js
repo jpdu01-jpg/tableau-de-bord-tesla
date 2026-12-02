@@ -301,6 +301,7 @@ function enregistrerHistorique() {
     temperature: e.temperature,
     ventKmh: e.vent?.vitesse ?? null,
     ventFaceKmh: e.vent?.face ?? null,
+    temperatureBatterie: e.batteryTempC,
   });
   const nouvelle = majHistorique(liste, resume);
   if (nouvelle !== liste) localStorage.setItem(cleHistorique(), JSON.stringify(nouvelle));

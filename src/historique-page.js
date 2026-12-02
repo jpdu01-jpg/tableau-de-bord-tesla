@@ -25,7 +25,7 @@ function afficher() {
   const corps = $('lignes');
   corps.replaceChildren();
   if (!liste.length) {
-    const td = Object.assign(document.createElement('td'), { className: 'vide', colSpan: 14, textContent: 'Aucun trajet pour l\'instant.' });
+    const td = Object.assign(document.createElement('td'), { className: 'vide', colSpan: 15, textContent: 'Aucun trajet pour l\'instant.' });
     corps.append(document.createElement('tr')).append(td);
   }
   for (const r of liste) {
@@ -37,7 +37,7 @@ function afficher() {
     const cellules = [
       texteDate(r.debut), texteHeure(r.debut), texteHeure(r.fin), r.destination || '–', `${nombre(r.distanceKm, 1)} km`,
       `${nombre(d.dureeMin)} min`, `${nombre(d.vitesseMoyKmh)} km/h`, `${nombre(r.energieKwh, 1)} kWh`, nombre(d.kwh100, 1),
-      batterie, temp, d.ventMoyKmh == null ? '–' : `${nombre(d.ventMoyKmh)} km/h`, face,
+      batterie, temp, d.temperatureBatterieMoy == null ? '–' : `${nombre(d.temperatureBatterieMoy, 1)} °C`, d.ventMoyKmh == null ? '–' : `${nombre(d.ventMoyKmh)} km/h`, face,
     ];
     const tr = document.createElement('tr');
     cellules.forEach((texte, i) => tr.append(Object.assign(document.createElement('td'), { textContent: texte, className: i === 3 ? 'texte' : '', title: i === 3 ? texte : '' })));

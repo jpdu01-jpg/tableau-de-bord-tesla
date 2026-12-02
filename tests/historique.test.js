@@ -59,6 +59,15 @@ test('historique : trajet trop court ignoré, même départ remplacé, plus réc
   egal(majHistorique(h, { debut: null, distanceKm: 10 }), h);
 });
 
+test('historique : température batterie moyenne (pondérée par les km)', () => {
+  const a = resumeTrajet(null, { debut: DEPART, maintenant: DEPART + MIN, distanceKm: 10, energieKwh: 1, temperatureBatterie: 15 });
+  const b = resumeTrajet(a, { debut: DEPART, maintenant: DEPART + 2 * MIN, distanceKm: 40, energieKwh: 5, temperatureBatterie: 35 });
+  const c = resumeTrajet(b, { debut: DEPART, maintenant: DEPART + 3 * MIN, distanceKm: 50, energieKwh: 6 }); // boîtier absent
+  proche(detailsTrajet(c).temperatureBatterieMoy, 30, 1e-9); // (10×15 + 30×35) / 40
+  egal(detailsTrajet({ debut: 0, fin: MIN, distanceKm: 5 }).temperatureBatterieMoy, null); // ancien trajet / sans boîtier
+  vrai(historiqueCsv([c]).split('\r\n')[1].includes(';30,0;'));
+});
+
 test('historique : taille limitée', () => {
   let h = [];
   for (let i = 0; i < TAILLE_MAX + 5; i++) h = majHistorique(h, { debut: i, fin: i, distanceKm: 1 });
@@ -74,7 +83,7 @@ test('historique : export CSV (français, « ; », du plus ancien au plus récen
   egal(lignes[0], ENTETES_CSV.join(';'));
   egal(lignes.length, 4); // entête, 2 trajets, ligne vide finale
   vrai(lignes[1].startsWith('23/11/2026;08:05;08:10;5;0,9;0,10;;'), lignes[1]);
-  egal(lignes[2], '24/11/2026;08:05;08:50;45;52,3;8,77;16,7;70;66;66;0;3,3;3,3;3,3;18;0;"Gare; quai ""B"""');
+  egal(lignes[2], '24/11/2026;08:05;08:50;45;52,3;8,77;16,7;70;66;66;0;3,3;3,3;3,3;;18;0;"Gare; quai ""B"""');
   egal(lignes[3], '');
 });
 

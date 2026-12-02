@@ -113,7 +113,7 @@ struct EcranHistorique: View {
           let d = detailsTrajet(r)
           VStack(alignment: .leading, spacing: 2) {
             Text("\(texteDate(r.debut)) · \(texteHeure(r.debut)) → \(texteHeure(r.fin))\(r.destination.map { " · \($0)" } ?? "")")
-            Text("\(nombre(r.distanceKm, decimales: 1)) km · \(nombre(d.kwh100, decimales: 1)) kWh/100 km · batterie \(nombre(r.batterieDebutPct)) → \(nombre(r.batterieFinPct)) %")
+            Text("\(nombre(r.distanceKm, decimales: 1)) km · \(nombre(d.kwh100, decimales: 1)) kWh/100 km · batterie \(nombre(r.batterieDebutPct)) → \(nombre(r.batterieFinPct)) %\(d.temperatureBatterieMoy.map { " · \(nombre($0)) °C" } ?? "")")
               .font(.footnote).foregroundStyle(.secondary)
           }
         }

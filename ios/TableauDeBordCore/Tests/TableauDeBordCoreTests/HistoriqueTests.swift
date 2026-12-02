@@ -44,6 +44,14 @@ private let minute = 60000.0
   #expect(h.count == 2); #expect(h[1].distanceKm == 8)
   #expect(majHistorique(h, ResumeTrajet(debut: 9000, fin: 9000, distanceKm: distanceMinKm - 0.1)) == h)
 }
+@Test("historique : température batterie moyenne (pondérée par les km)") func tempBatterie() {
+  let a = resumeTrajet(nil, MesuresTrajet(debut: depart, maintenant: depart + minute, distanceKm: 10, energieKwh: 1, temperatureBatterie: 15))
+  let b = resumeTrajet(a, MesuresTrajet(debut: depart, maintenant: depart + 2 * minute, distanceKm: 40, energieKwh: 5, temperatureBatterie: 35))
+  let c = resumeTrajet(b, MesuresTrajet(debut: depart, maintenant: depart + 3 * minute, distanceKm: 50, energieKwh: 6)) // boîtier absent
+  #expect(abs(detailsTrajet(c).temperatureBatterieMoy! - 30) < 1e-9) // (10×15 + 30×35) / 40
+  #expect(detailsTrajet(ResumeTrajet(debut: 0, fin: minute, distanceKm: 5)).temperatureBatterieMoy == nil)
+  #expect(historiqueCsv([c]).components(separatedBy: "\r\n")[1].contains(";30,0;"))
+}
 @Test("historique : taille limitée") func tailleLimitee() {
   var h: [ResumeTrajet] = []
   for i in 0..<(tailleMaxHistorique + 5) { h = majHistorique(h, ResumeTrajet(debut: Double(i), fin: Double(i), distanceKm: 1)) }
@@ -57,7 +65,7 @@ private let minute = 60000.0
   #expect(lignes[0] == entetesCsv.joined(separator: ";"))
   #expect(lignes.count == 4)
   #expect(lignes[1].hasPrefix("23/11/2026;08:05;08:10;5;0,9;0,10;;"), "\(lignes[1])")
-  #expect(lignes[2] == #"24/11/2026;08:05;08:50;45;52,3;8,77;16,7;70;66;66;0;3,3;3,3;3,3;18;0;"Gare; quai ""B""""#)
+  #expect(lignes[2] == #"24/11/2026;08:05;08:50;45;52,3;8,77;16,7;70;66;66;0;3,3;3,3;3,3;;18;0;"Gare; quai ""B""""#)
   #expect(lignes[3] == "")
 }
 @Test("historique : totaux (consommation moyenne pondérée par les km)") func totaux() {

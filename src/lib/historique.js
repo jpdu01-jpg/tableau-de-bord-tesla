@@ -12,15 +12,17 @@ export const TAILLE_MAX = 1000; // trajets conservés au plus (les plus anciens 
  * La batterie au départ est la première valeur connue ; la destination, la dernière connue.
  * Météo (influence forte sur la consommation) : température et vent sont moyennés en les pondérant par les km
  * parcourus depuis le résumé précédent. ventFaceKmh : composante de face (positive = vent de face, négative = arrière).
+ * temperatureBatterie : cellules les plus froides (boîtier Teslogic), moyennée de la même façon.
  */
 export function resumeTrajet(precedent, {
   debut, maintenant, distanceKm, energieKwh, batteriePct = null, destination = null,
-  temperature = null, ventKmh = null, ventFaceKmh = null,
+  temperature = null, ventKmh = null, ventFaceKmh = null, temperatureBatterie = null,
 }) {
   const km = Math.max(0, distanceKm - (precedent?.distanceKm ?? 0)); // km parcourus depuis le résumé précédent
   const p = precedent ?? {};
   const avecTemp = temperature != null && km > 0;
   const avecVent = ventKmh != null && ventFaceKmh != null && km > 0;
+  const avecTempBatterie = temperatureBatterie != null && km > 0;
   return {
     kmTemp: (p.kmTemp ?? 0) + (avecTemp ? km : 0), // sommes pondérées par les km (pour les moyennes)
     sommeTemp: (p.sommeTemp ?? 0) + (avecTemp ? temperature * km : 0),
@@ -29,6 +31,8 @@ export function resumeTrajet(precedent, {
     kmVent: (p.kmVent ?? 0) + (avecVent ? km : 0),
     sommeVent: (p.sommeVent ?? 0) + (avecVent ? ventKmh * km : 0),
     sommeVentFace: (p.sommeVentFace ?? 0) + (avecVent ? ventFaceKmh * km : 0),
+    kmTempBatterie: (p.kmTempBatterie ?? 0) + (avecTempBatterie ? km : 0),
+    sommeTempBatterie: (p.sommeTempBatterie ?? 0) + (avecTempBatterie ? temperatureBatterie * km : 0),
     debut,
     fin: maintenant,
     distanceKm,
@@ -56,6 +60,7 @@ export function detailsTrajet(r) {
     temperatureMoy: r.kmTemp > 0 ? r.sommeTemp / r.kmTemp : null,
     ventMoyKmh: r.kmVent > 0 ? r.sommeVent / r.kmVent : null,
     ventFaceMoyKmh: r.kmVent > 0 ? r.sommeVentFace / r.kmVent : null,
+    temperatureBatterieMoy: r.kmTempBatterie > 0 ? r.sommeTempBatterie / r.kmTempBatterie : null,
   };
 }
 
@@ -74,7 +79,7 @@ const texte = (v) => (v == null ? '' : /[;"\r\n]/.test(v) ? `"${String(v).replac
 export const ENTETES_CSV = [
   'Date', 'Départ', 'Arrivée', 'Durée (min)', 'Distance (km)', 'Énergie (kWh)', 'Consommation (kWh/100 km)',
   'Vitesse moyenne (km/h)', 'Batterie départ (%)', 'Batterie arrivée (%)', 'Batterie utilisée (%)',
-  'Température moyenne (°C)', 'Température min (°C)', 'Température max (°C)', 'Vent moyen (km/h)',
+  'Température moyenne (°C)', 'Température min (°C)', 'Température max (°C)', 'Température batterie moyenne (°C)', 'Vent moyen (km/h)',
   'Vent de face moyen (km/h, négatif = arrière)', 'Destination',
 ];
 
@@ -86,7 +91,7 @@ export function historiqueCsv(liste) {
       texteDate(r.debut), texteHeure(r.debut), texteHeure(r.fin), nombre(d.dureeMin, 0), nombre(r.distanceKm, 1),
       nombre(r.energieKwh, 2), nombre(d.kwh100, 1), nombre(d.vitesseMoyKmh, 0), nombre(r.batterieDebutPct, 0),
       nombre(r.batterieFinPct, 0), nombre(d.batterieUtiliseePct, 0), nombre(d.temperatureMoy, 1), nombre(r.tempMin, 1),
-      nombre(r.tempMax, 1), nombre(d.ventMoyKmh, 0), nombre(d.ventFaceMoyKmh, 0), texte(r.destination),
+      nombre(r.tempMax, 1), nombre(d.temperatureBatterieMoy, 1), nombre(d.ventMoyKmh, 0), nombre(d.ventFaceMoyKmh, 0), texte(r.destination),
     ].join(';');
   });
   return [ENTETES_CSV.join(';'), ...lignes].join('\r\n') + '\r\n';

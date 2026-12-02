@@ -221,7 +221,7 @@ public struct Conduite: Sendable {
     return resumeTrajet(precedent, MesuresTrajet(
       debut: debut, maintenant: fin, distanceKm: trajet.distanceKm, energieKwh: trajet.energieKwh,
       batteriePct: e.batteriePct, destination: navigation.destinationNom, temperature: e.temperature,
-      ventKmh: e.ventKmh, ventFaceKmh: e.vent?.face))
+      ventKmh: e.ventKmh, ventFaceKmh: e.vent?.face, temperatureBatterie: e.tempBatterieC))
   }
 }
 
