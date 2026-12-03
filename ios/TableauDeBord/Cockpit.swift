@@ -30,9 +30,10 @@ struct Cockpit: View {
         .padding(.horizontal, 16).padding(.vertical, 6)
       }
     }
+    // avant le toucher : un toucher sur l'alerte change aussi d'affichage
+    .overlay { AngleMort(gauche: e.angleMortGauche, droit: e.angleMortDroit).ignoresSafeArea().allowsHitTesting(false) }
     .contentShape(.rect)
     .onTapGesture { withAnimation(.easeInOut(duration: 0.25)) { t.modeCarte.toggle() } }
-    .overlay { AngleMort(gauche: e.angleMortGauche, droit: e.angleMortDroit).ignoresSafeArea() }
   }
 }
 

@@ -28,7 +28,8 @@ struct Carte: View {
           }
         }
       }
-      .mapStyle(.standard(elevation: .realistic, emphasis: .muted, pointsOfInterest: .excludingAll, showsTraffic: true))
+      // Le relief « réaliste » masque les couleurs du trafic (vérifié à Paris) : carte à plat, bâtiments toujours visibles
+      .mapStyle(.standard(elevation: .flat, pointsOfInterest: .excludingAll, showsTraffic: true))
       .mapControls {} // pas de boussole ni de boutons : la carte suit la voiture
       .environment(\.colorScheme, .dark)
       .allowsHitTesting(false)
