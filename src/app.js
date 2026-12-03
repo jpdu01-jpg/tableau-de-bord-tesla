@@ -70,12 +70,16 @@ function surPosition(p) {
   // (à pied, en RER… app restée ouverte), pas un trajet.
   const boitierPerdu = mode === 'reel' && etat.canT > 0 && !canRecente();
   if (deplacementAPied(etat.dernierRapport, p.speed * 3.6, boitierPerdu)) return planifierAffichage();
-  if ((p.speed ?? 0) * 3.6 >= VITESSE_DEPART_KMH) {
+  const roule = (p.speed ?? 0) * 3.6 >= VITESSE_DEPART_KMH;
+  const arretFini = nouveauTrajetAuDepart(trip.dernierMouvement, p.t, etat.parque);
+  if (roule) {
     // On roule : après un vrai arrêt (garé, voiture endormie, ou longue immobilité), c'est un nouveau trajet.
-    if (nouveauTrajetAuDepart(trip.dernierMouvement, p.t, etat.parque)) commencerNouveauTrajet();
+    if (arretFini) commencerNouveauTrajet();
     etat.parque = canRecente() && etat.can.rapport ? false : null;
   }
-  trip.addPosition(p);
+  // Après un vrai arrêt, les déplacements lents (sortie de place au pas) n'appartiennent plus à l'ancien trajet :
+  // ils repoussaient sa fin, et le départ suivant n'était plus reconnu comme un nouveau trajet.
+  if (roule || !arretFini) trip.addPosition(p);
   choisirLimite(p);
   etat.meteo = meteo.update(p);
   if ('vitesseGpsKmh' in tesla) tesla.vitesseGpsKmh = p.speed * 3.6; // sert à deviner l'unité du régulateur

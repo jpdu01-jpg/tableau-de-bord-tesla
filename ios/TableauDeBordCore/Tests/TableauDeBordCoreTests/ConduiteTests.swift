@@ -140,6 +140,21 @@ private func boitier(rapport: String? = nil, vitesse: Double? = nil, puissance: 
   let nouveau = c.recevoirPosition(roule(48.2, t: 120 * min), maintenant: 120 * min)
   #expect(nouveau)
 }
+@Test("conduite : départ au pas 2 h après s'être garé → nouveau trajet (pas la suite de l'ancien)") func departAuPas() {
+  var c = Conduite()
+  c.recevoirPosition(roule(48, t: 0), maintenant: 0)
+  c.recevoirPosition(roule(48.01, t: min), maintenant: min)
+  c.recevoirBoitier(boitier(rapport: "P"), t: min + 1000) // arrivé à la maison
+  let fin = c.trajet.dernierMouvement
+  // 2 h plus tard : retour à la voiture, boîtier reconnecté, passage en D, sortie de place au pas (3 km/h)
+  c.recevoirBoitier(boitier(rapport: "D"), t: 120 * min)
+  let auPas = PositionGPS(lat: 48.0105, lon: 2, precision: 5, vitesse: 0.8, cap: 0, t: 120 * min)
+  let n1 = c.recevoirPosition(auPas, maintenant: auPas.t)
+  #expect(!n1); #expect(c.trajet.dernierMouvement == fin) // l'ancien trajet ne s'allonge pas
+  c.recevoirBoitier(boitier(rapport: "D"), t: 120 * min + 5000)
+  let n2 = c.recevoirPosition(roule(48.011, t: 120 * min + 5000), maintenant: 120 * min + 5000)
+  #expect(n2) // nouveau trajet
+}
 @Test("conduite : voiture endormie puis marche → ignorée") func endormieAPied() {
   var c = Conduite()
   c.recevoirPosition(roule(48, t: 0), maintenant: 0)

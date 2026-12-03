@@ -103,15 +103,19 @@ public struct Conduite: Sendable {
     let boitierPerdu = dernierBoitier.isFinite && !boitierRecent(maintenant)
     if deplacementAPied(dernierRapport: dernierRapport, vitesseKmh: (p.vitesse ?? 0) * 3.6, boitierPerdu: boitierPerdu) { return false }
     var nouveau = false
-    if (p.vitesse ?? 0) * 3.6 >= vitesseDepartKmh {
+    let roule = (p.vitesse ?? 0) * 3.6 >= vitesseDepartKmh
+    let arretFini = nouveauTrajetAuDepart(dernierMouvement: trajet.dernierMouvement, maintenant: p.t, parque: parque)
+    if roule {
       // On roule : après un vrai arrêt (garé, voiture endormie, ou longue immobilité), c'est un nouveau trajet.
-      if nouveauTrajetAuDepart(dernierMouvement: trajet.dernierMouvement, maintenant: p.t, parque: parque) {
+      if arretFini {
         trajet = Trajet()
         nouveau = true
       }
       parque = boitierRecent(maintenant) && boitier.rapport != nil ? false : nil
     }
-    trajet.ajouterPosition(p)
+    // Après un vrai arrêt, les déplacements lents (sortie de place au pas) n'appartiennent plus à l'ancien trajet :
+    // ils repoussaient sa fin, et le départ suivant n'était plus reconnu comme un nouveau trajet.
+    if roule || !arretFini { trajet.ajouterPosition(p) }
     return nouveau
   }
 
