@@ -101,6 +101,10 @@ export function afficher(e) {
   $('volant').toggleAttribute('hidden', !e.autopilotActif); // dessin SVG : la propriété .hidden n'existe pas
   $('regulateur').classList.toggle('actif', e.cruiseKmh != null);
 
+  // Angle mort : bord de l'écran orange clignotant du côté du véhicule
+  $('angle-mort-gauche').hidden = !e.angleMortGauche;
+  $('angle-mort-droit').hidden = !e.angleMortDroit;
+
   // Batterie
   $('batterie-val').textContent = nombre(e.batteryPct);
   $('batterie-niveau').style.width = `${Math.min(100, Math.max(0, e.batteryPct ?? 0))}%`;

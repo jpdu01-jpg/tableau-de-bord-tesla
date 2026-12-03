@@ -83,6 +83,19 @@ test('CAN : limitation « aucune » (31) → null, « inconnue » (0) → ignor�
   egal(decoderPaquet(paquet('99 13 01 1f 00 00 00 00 00 00')).limiteKmh, null);
   vrai(!('limiteKmh' in decoderPaquet(paquet('99 13 01 00 00 00 00 00 00 00'))));
 });
+test('CAN : angle mort gauche et droit (DAS_status, bits 4-5 et 6-7)', () => {
+  const am = (octet) => donneesTeslogic(decoderPaquet(paquet(`99 13 ${octet} 0a 00 00 00 00 00 00`)));
+  const d = am('01'); // rien
+  egal(d.angleMortGauche, false); egal(d.angleMortDroit, false);
+  egal(am('11').angleMortGauche, true); // gauche niveau 1
+  egal(am('21').angleMortGauche, true); // gauche niveau 2
+  egal(am('41').angleMortDroit, true); // droite niveau 1
+  egal(am('81').angleMortDroit, true); // droite niveau 2
+  egal(am('41').angleMortGauche, false);
+  const sna = am('f1'); // 3 = indisponible des deux côtés : pas d'alerte
+  egal(sna.angleMortGauche, false); egal(sna.angleMortDroit, false);
+  vrai(!('angleMortGauche' in donneesTeslogic(decoderPaquet(paquet(VITESSE))))); // pas d'information → pas de valeur
+});
 test('CAN : messages inconnus ignorés, paquet vide', () => {
   egal(Object.keys(decoderPaquet(paquet('99 03 01 0a 00 00 00 00 00 00'))).length, 0); // 0x399 sur le bus 0 : vide
   egal(Object.keys(donneesTeslogic(decoderPaquet(new Uint8Array(0)))).length, 0);

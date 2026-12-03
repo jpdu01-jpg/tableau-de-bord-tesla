@@ -42,6 +42,8 @@ public struct ValeursCAN: Equatable, Sendable {
   public var etatRegulateur, etatAutopilot: Int?
   /// nil = pas reçu ; .some(nil) = la voiture ne connaît pas de limitation.
   public var limiteKmh: Double??
+  /// Alerte d'angle mort (DAS_blindSpotRearLeft/Right) : 0 = rien, 1 et 2 = alerte, 3 = indisponible.
+  public var angleMortGauche, angleMortDroit: Int?
   public var rapport: String??
   public var tempBatterieMinC, tempBatterieMaxC: Double?
   public init() {}
@@ -83,6 +85,8 @@ public func decoderPaquet(_ paquet: [UInt8]) -> ValeursCAN {
       v.consigneKmh = lireBits(o, 24, 1) == 1 ? c : c * mileKm // bit d'unité : 1 = km/h, 0 = mph
     case 0x1399: // Autopilot et limitation connue de la voiture (bus 1 seulement)
       v.etatAutopilot = lireBits(o, 0, 4)
+      v.angleMortGauche = lireBits(o, 4, 2) // alerte d'angle mort à l'arrière, gauche puis droite
+      v.angleMortDroit = lireBits(o, 6, 2)
       let l = lireBits(o, 8, 5) // par pas de 5 km/h ; 31 = aucune, 0 = inconnue
       if l != 0 { v.limiteKmh = .some(l == 31 ? nil : Double(l * 5)) }
     default: break
@@ -93,6 +97,7 @@ public func decoderPaquet(_ paquet: [UInt8]) -> ValeursCAN {
 
 let autopilotActif = [3, 4, 5] // actif, actif restreint, navigation Autopilot
 let regulateurActif = [2, 3, 4] // actif, arrêté derrière un véhicule, pied sur l'accélérateur
+let alerteAngleMort = [1, 2] // véhicule présent, alerte forte (clignotant mis de ce côté)
 
 /// Données du boîtier pour le tableau de bord (nil = pas d'information dans ce paquet).
 public struct DonneesTeslogic: Equatable, Sendable {
@@ -101,6 +106,7 @@ public struct DonneesTeslogic: Equatable, Sendable {
   /// .some(nil) = régulateur pas enclenché (rien à afficher).
   public var regulateurKmh: Double??
   public var limiteKmh: Double??
+  public var angleMortGauche, angleMortDroit: Bool?
   public var rapport: String?
   public init() {}
 }
@@ -132,6 +138,8 @@ public func donneesTeslogic(_ v: ValeursCAN, _ memoire: inout MemoireTeslogic) -
     d.regulateurKmh = .some(regulateurActif.contains(r) && (v.consigneKmh ?? 0) > 0 ? arrondiJS(v.consigneKmh!) : nil)
   }
   d.limiteKmh = v.limiteKmh
+  d.angleMortGauche = v.angleMortGauche.map { alerteAngleMort.contains($0) }
+  d.angleMortDroit = v.angleMortDroit.map { alerteAngleMort.contains($0) }
   if let r = v.rapport ?? nil { d.rapport = r }
   // Cellules les plus froides : ce sont elles qui limitent la puissance de recharge
   d.tempBatterieC = v.tempBatterieMinC

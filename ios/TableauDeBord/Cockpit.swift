@@ -32,6 +32,29 @@ struct Cockpit: View {
     }
     .contentShape(.rect)
     .onTapGesture { withAnimation(.easeInOut(duration: 0.25)) { t.modeCarte.toggle() } }
+    .overlay { AngleMort(gauche: e.angleMortGauche, droit: e.angleMortDroit).ignoresSafeArea() }
+  }
+}
+
+/// Alerte d'angle mort : bord de l'écran orange clignotant du côté du véhicule (sans bloquer les touchers).
+struct AngleMort: View {
+  let gauche, droit: Bool
+  @State private var allume = false
+
+  var body: some View {
+    HStack(spacing: 0) {
+      bord(.leading).opacity(gauche ? 1 : 0)
+      Spacer()
+      bord(.trailing).opacity(droit ? 1 : 0)
+    }
+    .opacity(allume ? 1 : 0.2)
+    .allowsHitTesting(false)
+    .onAppear { withAnimation(.easeInOut(duration: 0.5).repeatForever()) { allume = true } }
+  }
+
+  func bord(_ cote: UnitPoint) -> some View {
+    LinearGradient(colors: [.orange, .orange.opacity(0)], startPoint: cote, endPoint: cote == .leading ? .trailing : .leading)
+      .frame(width: 50)
   }
 }
 

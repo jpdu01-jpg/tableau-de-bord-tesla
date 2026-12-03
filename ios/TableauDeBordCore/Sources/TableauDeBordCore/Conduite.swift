@@ -28,6 +28,7 @@ public struct MessageTesla: Sendable {
   public var navigation = ChangementsNavigation()
   public var autopilotActif: Bool? // démo seulement (en réel : boîtier)
   public var tempBatterieC: Double? // démo seulement (en réel : boîtier)
+  public var angleMortGauche, angleMortDroit: Bool? // démo seulement (en réel : boîtier)
   public init() {}
 }
 
@@ -39,6 +40,7 @@ public struct Ecran: Equatable, Sendable {
   public var nomRoute: String?
   public var regulateurKmh: Double?
   public var autopilotActif: Bool
+  public var angleMortGauche, angleMortDroit: Bool // bord de l'écran orange clignotant
   public var puissanceKw: Double?
   public var consoInstantanee: Double?
   public var batteriePct: Double?
@@ -73,6 +75,7 @@ public struct Conduite: Sendable {
   var regulateurTesla: Double?
   var autopilotTesla: Bool?
   var tempBatterieTesla: Double?
+  var angleMortDemo = (gauche: false, droit: false)
   var chauffageBatterie = false // BatteryHeaterOn n'est envoyé que quand il change : on garde la dernière valeur
   var batterieTesla: Double?
   var batterieTeslaLe = 0.0
@@ -141,6 +144,8 @@ public struct Conduite: Sendable {
     if let v = d.batteriePct { boitier.batteriePct = v }
     if let v = d.tempBatterieC { boitier.tempBatterieC = v }
     if let v = d.autopilotActif { boitier.autopilotActif = v }
+    if let v = d.angleMortGauche { boitier.angleMortGauche = v }
+    if let v = d.angleMortDroit { boitier.angleMortDroit = v }
     if let v = d.regulateurKmh { boitier.regulateurKmh = v }
     if let v = d.limiteKmh { boitier.limiteKmh = v }
     if let v = d.rapport { boitier.rapport = v }
@@ -168,6 +173,8 @@ public struct Conduite: Sendable {
     if let r = m.donnees.regulateurKmh { regulateurTesla = r }
     if let a = m.autopilotActif { autopilotTesla = a }
     if let tb = m.tempBatterieC { tempBatterieTesla = tb }
+    if let a = m.angleMortGauche { angleMortDemo.gauche = a }
+    if let a = m.angleMortDroit { angleMortDemo.droit = a }
     if let c = m.donnees.chauffageBatterie { chauffageBatterie = c }
     if let b = m.donnees.batteriePct { batterieTesla = b; batterieTeslaLe = t }
     let avait = navigation.active
@@ -199,6 +206,9 @@ public struct Conduite: Sendable {
       nomRoute: [limite?.ref, limite?.nom].compactMap { $0 }.joined(separator: " · ").nilSiVide,
       regulateurKmh: regulateur,
       autopilotActif: b.autopilotActif ?? (teslaOk && autopilotTesla == true),
+      // boîtier muet : pas d'alerte (elle resterait figée)
+      angleMortGauche: b.angleMortGauche ?? (demo && angleMortDemo.gauche),
+      angleMortDroit: b.angleMortDroit ?? (demo && angleMortDemo.droit),
       puissanceKw: puissance,
       consoInstantanee: consoInstantanee(puissanceKw: puissance, vitesseKmh: vitesse),
       batteriePct: b.batteriePct ?? (maintenant - batterieTeslaLe < Self.batterieValideMs ? batterieTesla : nil),

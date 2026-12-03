@@ -164,3 +164,12 @@ private func boitier(rapport: String? = nil, vitesse: Double? = nil, puissance: 
   c.recevoirPosition(p, maintenant: p.t)
   #expect(c.trajet.dernierMouvement == min)
 }
+
+@Test("conduite : alerte d'angle mort du boîtier, éteinte quand il se tait") func angleMortConduite() {
+  var c = Conduite()
+  var d = DonneesTeslogic(); d.angleMortGauche = true; d.angleMortDroit = false
+  c.recevoirBoitier(d, t: 0)
+  let e = c.ecran(maintenant: 1000)
+  #expect(e.angleMortGauche); #expect(!e.angleMortDroit)
+  #expect(!c.ecran(maintenant: 4000).angleMortGauche) // boîtier muet depuis plus de 3 s
+}

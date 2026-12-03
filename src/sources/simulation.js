@@ -95,6 +95,9 @@ export class Simulation {
         powerKw: puissance,
         cruiseKmh: kmh > 70 ? Math.round(kmh / 5) * 5 : null, // régulateur engagé au-dessus de 70 km/h
         autopilotActif: kmh > 70, // volant bleu affiché en même temps
+        // Angle mort (en réel : boîtier Teslogic) : un véhicule à gauche puis à droite, toutes les 40 s
+        angleMortGauche: kmh > 30 && (t - debut) % 40000 >= 10000 && (t - debut) % 40000 < 14000,
+        angleMortDroit: kmh > 30 && (t - debut) % 40000 >= 25000 && (t - debut) % 40000 < 28000,
         t,
       };
       if (t - derniereBatterie >= 60000) {

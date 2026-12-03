@@ -142,6 +142,8 @@ function surTesla(d) {
   if ('batteryTempC' in d) etat.batteryTempC = d.batteryTempC; // mode démo seulement
   if ('chauffageBatterie' in d) etat.chauffageBatterie = d.chauffageBatterie; // envoyé seulement quand il change
   if ('autopilotActif' in d) etat.autopilotActif = d.autopilotActif; // mode démo seulement (en réel : boîtier Teslogic)
+  if ('angleMortGauche' in d) etat.angleMortGauche = d.angleMortGauche; // mode démo seulement (en réel : boîtier)
+  if ('angleMortDroit' in d) etat.angleMortDroit = d.angleMortDroit;
   if (d.batteryPct != null) {
     etat.batteryPct = d.batteryPct;
     etat.batteryT = d.t;
@@ -201,6 +203,9 @@ function calculerEcran() {
     batteryPct: can.batteryPct ?? (horlogeTesla - etat.batteryT < 10 * 60000 ? etat.batteryPct : null), // masqué si plus vieux que 10 min
     batteryTempC: can.batteryTempC ?? (mode === 'reel' ? null : etat.batteryTempC),
     chauffageBatterie: etat.chauffageBatterie === true,
+    // Alerte d'angle mort : seulement si le boîtier émet encore (une alerte figée resterait allumée)
+    angleMortGauche: mode === 'reel' ? canRecente() && can.angleMortGauche === true : etat.angleMortGauche === true,
+    angleMortDroit: mode === 'reel' ? canRecente() && can.angleMortDroit === true : etat.angleMortDroit === true,
     moyenneKwh100: trip.moyenneKwhPer100,
     distanceKm: trip.distanceKm,
     energieKwh: trip.energieKwh,

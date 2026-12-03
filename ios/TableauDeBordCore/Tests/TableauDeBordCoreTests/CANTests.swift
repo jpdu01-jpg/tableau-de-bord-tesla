@@ -71,6 +71,15 @@ private let tensions = "32 03 39 1f cb 07 17 3d 00 00" // numéro 1 : tensions d
   #expect(decoderPaquet(paquet("99 13 01 1f 00 00 00 00 00 00")).limiteKmh == .some(nil))
   #expect(decoderPaquet(paquet("99 13 01 00 00 00 00 00 00 00")).limiteKmh == nil)
 }
+@Test("CAN : angle mort gauche et droit (DAS_status, bits 4-5 et 6-7)") func angleMort() {
+  func am(_ octet: String) -> DonneesTeslogic { donneesTeslogic(decoderPaquet(paquet("99 13 \(octet) 0a 00 00 00 00 00 00"))) }
+  #expect(am("01").angleMortGauche == false); #expect(am("01").angleMortDroit == false)
+  #expect(am("11").angleMortGauche == true); #expect(am("21").angleMortGauche == true)
+  #expect(am("41").angleMortDroit == true); #expect(am("81").angleMortDroit == true)
+  #expect(am("41").angleMortGauche == false)
+  #expect(am("f1").angleMortGauche == false); #expect(am("f1").angleMortDroit == false) // 3 = indisponible
+  #expect(donneesTeslogic(decoderPaquet(paquet(vitesse))).angleMortGauche == nil)
+}
 @Test("CAN : messages inconnus ignorés, paquet vide") func inconnus() {
   #expect(decoderPaquet(paquet("99 03 01 0a 00 00 00 00 00 00")) == ValeursCAN())
   #expect(donneesTeslogic(decoderPaquet([])) == DonneesTeslogic())

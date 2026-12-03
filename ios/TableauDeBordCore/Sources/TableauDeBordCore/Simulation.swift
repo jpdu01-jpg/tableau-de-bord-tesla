@@ -31,6 +31,7 @@ public struct MessageDemo: Sendable {
   public var autopilotActif: Bool
   public var batteriePct: Double? // une fois par minute, comme la Tesla
   public var tempBatterieC: Double?
+  public var angleMortGauche = false, angleMortDroit = false // en réel : boîtier Teslogic
   public var chauffageBatterie: Bool? // voyant de préchauffage (en réel : Teslemetry BatteryHeaterOn)
   public var navigation: ChangementsNavigation? // une fois par minute, après 15 s
 }
@@ -106,6 +107,10 @@ public struct Simulation: Sendable {
     var msg = MessageDemo(puissanceKw: puissance, rapport: "D",
                           regulateurKmh: kmh > 70 ? arrondiJS(kmh / 5) * 5 : nil, // régulateur au-dessus de 70 km/h
                           autopilotActif: kmh > 70)
+    // Angle mort : un véhicule à gauche puis à droite, toutes les 40 s
+    let cycle = (t - debut).truncatingRemainder(dividingBy: 40000)
+    msg.angleMortGauche = kmh > 30 && cycle >= 10000 && cycle < 14000
+    msg.angleMortDroit = kmh > 30 && cycle >= 25000 && cycle < 28000
     if t - derniereBatterie >= 60000 {
       msg.batteriePct = arrondiJS(batterie)
       msg.tempBatterieC = min(40, 12 + (t - debut) / 60000) // préchauffage en route, de 12 à 40 °C

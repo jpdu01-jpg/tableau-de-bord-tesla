@@ -28,7 +28,8 @@ export function decouperTrames(paquet) {
 /**
  * Valeurs brutes d'un paquet (seulement celles présentes ; la dernière trame de chaque type l'emporte) :
  * { tensionV, courantA, vitesseKmh, batteriePct, energiePleineKwh, energieRestanteKwh, reserveKwh,
- *   consigneKmh, etatRegulateur, etatAutopilot, limiteKmh, rapport (P, R, N, D), tempBatterieMinC, tempBatterieMaxC }.
+ *   consigneKmh, etatRegulateur, etatAutopilot, limiteKmh, angleMortGauche, angleMortDroit, rapport (P, R, N, D),
+ *   tempBatterieMinC, tempBatterieMaxC }.
  * limiteKmh vaut null quand la voiture ne connaît pas de limitation.
  */
 export function decoderPaquet(paquet) {
@@ -73,6 +74,9 @@ export function decoderPaquet(paquet) {
       }
       case 0x1399: { // état de l'Autopilot et limitation de vitesse connue de la voiture (bus 1 seulement)
         v.etatAutopilot = lireBits(octets, 0, 4);
+        // alerte d'angle mort à l'arrière (DAS_blindSpotRearLeft/Right) : 0 = rien, 1 et 2 = alerte, 3 = indisponible
+        v.angleMortGauche = lireBits(octets, 4, 2);
+        v.angleMortDroit = lireBits(octets, 6, 2);
         const l = lireBits(octets, 8, 5); // par pas de 5 km/h ; 31 = aucune, 0 = inconnue
         if (l !== 0) v.limiteKmh = l === 31 ? null : l * 5;
         break;
@@ -88,6 +92,8 @@ const AUTOPILOT_ACTIF = [3, 4, 5];
 // États « régulateur enclenché » de DI_cruiseState (2 = actif, 3 = arrêté derrière un véhicule, 4 = pied sur
 // l'accélérateur). 0 = indisponible, 1 = prêt : la consigne suit alors la vitesse, on ne l'affiche pas.
 const REGULATEUR_ACTIF = [2, 3, 4];
+// Niveaux d'alerte d'angle mort (1 = véhicule présent, 2 = alerte forte : clignotant mis de ce côté).
+const ALERTE_ANGLE_MORT = [1, 2];
 
 /**
  * Convertit les valeurs brutes en données du tableau de bord (mêmes noms que les autres sources Tesla).
@@ -110,6 +116,8 @@ export function donneesTeslogic(v, memoire = {}) {
     d.cruiseKmh = REGULATEUR_ACTIF.includes(v.etatRegulateur) && v.consigneKmh > 0 ? Math.round(v.consigneKmh) : null;
   }
   if ('limiteKmh' in v) d.limitKmh = v.limiteKmh;
+  if (v.angleMortGauche != null) d.angleMortGauche = ALERTE_ANGLE_MORT.includes(v.angleMortGauche);
+  if (v.angleMortDroit != null) d.angleMortDroit = ALERTE_ANGLE_MORT.includes(v.angleMortDroit);
   if (v.rapport) d.rapport = v.rapport;
   // Cellules les plus froides : ce sont elles qui limitent la puissance de recharge (vérifier le préchauffage)
   if (v.tempBatterieMinC != null) d.batteryTempC = v.tempBatterieMinC;

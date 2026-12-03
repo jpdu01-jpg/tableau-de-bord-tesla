@@ -158,6 +158,8 @@ final class Tableau {
     m.donnees.batteriePct = v.batteriePct
     m.autopilotActif = v.autopilotActif
     m.tempBatterieC = v.tempBatterieC
+    m.angleMortGauche = v.angleMortGauche
+    m.angleMortDroit = v.angleMortDroit
     m.donnees.chauffageBatterie = v.chauffageBatterie
     if let n = v.navigation { m.navigation = n }
     surTesla(m, t: p.t)
