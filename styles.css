@@ -113,7 +113,7 @@ small { font-size: 0.42em; color: var(--doux); margin-left: 0.35em; font-weight:
 .batterie.critique .batterie-niveau { background: var(--rouge); }
 .batterie.critique { color: var(--rouge); }
 /* Température batterie : bleue si froide (recharge lente), verte si préchauffée ; assez grande pour être lue de loin */
-.batterie-temp { font-size: 0.8em; color: inherit; font-weight: 400; margin-left: 0.3em; }
+.batterie-temp { font-size: 0.8em; color: inherit; font-weight: 400; margin-left: 0.6em; }
 .batterie-temp.froide { color: var(--bleu-tesla); }
 .batterie-temp.chaude { color: var(--vert); }
 /* Voyant de préchauffage : orange qui pulse doucement tant que le chauffage de la batterie est en marche */

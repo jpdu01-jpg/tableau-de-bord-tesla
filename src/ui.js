@@ -112,7 +112,7 @@ export function afficher(e) {
   $('batterie').classList.toggle('critique', e.batteryPct != null && e.batteryPct <= 10);
   const temp = $('batterie-temp');
   temp.hidden = e.batteryTempC == null;
-  temp.textContent = e.batteryTempC == null ? '' : `· ${nombre(e.batteryTempC)} °C`;
+  temp.textContent = e.batteryTempC == null ? '' : `${nombre(e.batteryTempC)} °C`;
   temp.classList.toggle('froide', e.batteryTempC != null && e.batteryTempC < BATTERIE_FROIDE_C);
   temp.classList.toggle('chaude', e.batteryTempC != null && e.batteryTempC >= BATTERIE_CHAUDE_C);
   $('batterie-chauffe').toggleAttribute('hidden', !e.chauffageBatterie); // voyant de préchauffage (dessin SVG)

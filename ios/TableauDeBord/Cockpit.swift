@@ -265,7 +265,7 @@ struct Batterie: View {
       Text("%").font(.caption2).foregroundStyle(Color.doux)
       if let tempC {
         // sous 20 °C la recharge rapide est bridée ; vers 30 °C et plus, la batterie est préchauffée
-        Text("· \(nombre(tempC)) °C").font(.system(size: 18)).lineLimit(1).fixedSize()
+        Text("\(nombre(tempC)) °C").font(.system(size: 18)).lineLimit(1).fixedSize().padding(.leading, 6)
           .foregroundStyle(tempC < 20 ? Color.accent : tempC >= 30 ? Color.ambre : Color.texte)
       }
       if chauffe {
