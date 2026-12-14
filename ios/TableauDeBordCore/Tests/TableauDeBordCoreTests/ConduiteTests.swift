@@ -176,7 +176,8 @@ private func boitier(rapport: String? = nil, vitesse: Double? = nil, puissance: 
 
 @Test("conduite : zone de danger, son à l'entrée seulement") func zoneDangerConduite() {
   var c = Conduite()
-  c.radars = [Radar(lat: 48.02, lon: 2, vmaKmh: 80)] // zone de 2 km autour
+  c.radars = [Radar(lat: 48.02, lon: 2, vmaKmh: 80, cles: "D607")] // zone de 2 km autour, sur la D 607
+  c.limite = LimiteRoute(limiteKmh: 80, ref: "D 607") // la voiture roule sur la D 607, vers le nord
   c.recevoirPosition(roule(48, t: 0), maintenant: 0) // à 2,2 km
   #expect(!c.ecran(maintenant: 0).zoneDanger); #expect(!c.entreeZoneDanger)
   c.recevoirPosition(roule(48.005, t: 30000), maintenant: 30000) // à 1,7 km

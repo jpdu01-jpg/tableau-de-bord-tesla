@@ -72,7 +72,8 @@ public struct Conduite: Sendable {
   public var meteo: Meteo?
   /// Radars fixes de vitesse (radarsFrance dans l'app ; vide par défaut pour les tests).
   public var radars: [Radar] = []
-  public private(set) var zoneDanger = false
+  /// Numéro du radar dont la zone de danger est ouverte (nil : aucune).
+  public private(set) var radarZone: Int?
   /// Vrai si la dernière position vient d'entrer dans une zone de danger (l'app joue alors son son).
   public private(set) var entreeZoneDanger = false
 
@@ -126,8 +127,10 @@ public struct Conduite: Sendable {
     // Après un vrai arrêt, les déplacements lents (sortie de place au pas) n'appartiennent plus à l'ancien trajet :
     // ils repoussaient sa fin, et le départ suivant n'était plus reconnu comme un nouveau trajet.
     if roule || !arretFini { trajet.ajouterPosition(p) }
-    let zone = suivreZoneDanger(Point(lat: p.lat, lon: p.lon), radars: radars, dedans: zoneDanger)
-    zoneDanger = zone.dedans
+    // radar devant, sur la route où l'on roule, et sur l'itinéraire de la Tesla s'il y en a un
+    let zone = suivreZoneDanger(position: Point(lat: p.lat, lon: p.lon), cap: p.cap, route: limite, trace: navigation.trace,
+                                radars: radars, radarEnCours: radarZone)
+    radarZone = zone.radar
     entreeZoneDanger = zone.entree
     return nouveau
   }
@@ -235,7 +238,7 @@ public struct Conduite: Sendable {
       heureArrivee: heureArrivee(maintenantMs: navigationRecueLe, minutes: navigation.minutesArrivee),
       teslaRecente: teslaOk,
       boitierRecent: boitierOk,
-      zoneDanger: zoneDanger
+      zoneDanger: radarZone != nil
     )
   }
 

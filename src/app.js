@@ -57,7 +57,7 @@ const etat = {
   // Sert à décider, au redémarrage, si c'est un nouveau trajet (fin automatique des trajets).
   parque: null,
   dernierRapport: null, // dernier rapport de boîte connu (boîtier, Teslemetry ; 'P' aussi voiture endormie)
-  zoneDanger: false, // dans une zone de danger (radar fixe à proximité)
+  radarZone: null, // numéro du radar dont la zone de danger est ouverte (null : aucune)
 };
 
 // Le boîtier Teslogic émet plusieurs fois par seconde : au-delà de 3 s sans rien, on revient aux autres sources.
@@ -87,8 +87,9 @@ function surPosition(p) {
   // ils repoussaient sa fin, et le départ suivant n'était plus reconnu comme un nouveau trajet.
   if (roule || !arretFini) trip.addPosition(p);
   choisirLimite(p);
-  const zone = suivreZoneDanger(p, radars, etat.zoneDanger);
-  etat.zoneDanger = zone.dedans;
+  // radar devant, sur la route où l'on roule, et sur l'itinéraire de la Tesla s'il y en a un
+  const zone = suivreZoneDanger({ position: p, cap: p.heading, route: etat.limite, trace: etat.nav.trace }, radars, etat.radarZone);
+  etat.radarZone = zone.radar;
   if (zone.entree) sonZoneDanger(); // son distinct des bips de la voiture, une fois à l'entrée
   etat.meteo = meteo.update(p);
   if ('vitesseGpsKmh' in tesla) tesla.vitesseGpsKmh = p.speed * 3.6; // sert à deviner l'unité du régulateur
@@ -221,7 +222,7 @@ function calculerEcran() {
     dureeS: trip.dureeS(maintenant),
     vent,
     temperature: m?.temperature ?? null,
-    zoneDanger: etat.zoneDanger,
+    zoneDanger: etat.radarZone != null,
     sourceLimite: limiteVoiture ? 'Voiture' : etat.sourceLimite,
     diagTesla: diagnosticVisible ? { etat: tesla.etat, ...tesla.diag } : null,
     diagTeslogic: diagnosticVisible && mode === 'reel' ? { etat: teslogic.etat, ...teslogic.diag } : null,
@@ -255,7 +256,7 @@ let simulation = null;
 async function demarrer(nouveauMode, reprendre) {
   debloquerSon(); // au toucher de « Démarrer » : le navigateur n'autorise le son qu'après un geste
   mode = nouveauMode;
-  etat.zoneDanger = false;
+  etat.radarZone = null;
   etat.nav = {};
   changerModeNavigation(false);
   const sauvegarde = reprendre ? JSON.parse(localStorage.getItem(cleTrajet()) || 'null') : null;
