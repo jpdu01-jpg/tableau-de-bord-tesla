@@ -59,45 +59,95 @@ struct AngleMort: View {
   }
 }
 
-/// À côté de la carte : limitation, compteur, régulateur, batterie, puissance et consommation, en plus petit.
+/// À côté de la carte : compteur (limitation et régulateur dans ses coins), puis 4 cases titrées de même taille.
 struct CompteursCompacts: View {
   @Environment(Tableau.self) private var t
   let e: Ecran
 
   var body: some View {
-    VStack(spacing: 6) {
-      HStack(spacing: 10) {
-        PanneauLimite(limiteKmh: e.limiteKmh).scaleEffect(0.8).frame(width: 64, height: 64)
-        Compteur(vitesseKmh: e.vitesseKmh, limiteKmh: e.limiteKmh, autopilotActif: e.autopilotActif)
+    VStack(spacing: 8) {
+      ZStack(alignment: .top) {
+        Compteur(vitesseKmh: e.vitesseKmh, limiteKmh: e.limiteKmh, autopilotActif: e.autopilotActif, chiffres: false)
+        HStack(alignment: .top) {
+          PanneauLimite(limiteKmh: e.limiteKmh).scaleEffect(0.75).frame(width: 58, height: 58)
+          Spacer()
+          if let r = e.regulateurKmh { // régulateur affiché seulement en marche
+            VStack(alignment: .trailing, spacing: 1) {
+              Legende("Régulateur")
+              HStack(alignment: .firstTextBaseline, spacing: 2) {
+                Text(nombre(r)).font(.system(size: 22, weight: .semibold)).monospacedDigit()
+                Text("km/h").font(.caption2).foregroundStyle(Color.doux)
+              }
+              .foregroundStyle(Color.accent)
+            }
+          }
+        }
       }
       .frame(maxHeight: .infinity)
-      HStack(alignment: .firstTextBaseline) {
-        HStack(alignment: .firstTextBaseline, spacing: 3) {
-          Image(systemName: "gauge.with.dots.needle.67percent").font(.system(size: 12))
-          Text(nombre(e.regulateurKmh)).font(.system(size: 20, weight: .semibold)).monospacedDigit()
+      Grid(horizontalSpacing: 8, verticalSpacing: 8) {
+        GridRow {
+          Tuile(legende: "Puissance", valeur: sansEspaces(textePuissance(e.puissanceKw)), unite: "kW") {
+            Text(e.puissanceKw.map { $0 < 0 ? "récupération" : "" } ?? "")
+          }
+          Tuile(legende: "Batterie", valeur: nombre(e.batteriePct), unite: "%", couleur: couleurBatterie) {
+            HStack(spacing: 4) {
+              if let c = e.tempBatterieC {
+                Text("\(nombre(c)) °C").foregroundStyle(c < 20 ? Color.accent : c >= 30 ? Color.ambre : Color.doux)
+              }
+              if e.chauffageBatterie {
+                Image(systemName: "heat.waves").foregroundStyle(Color.ambre).symbolEffect(.pulse)
+                  .accessibilityLabel("Préchauffage batterie")
+              }
+            }
+          }
         }
-        .foregroundStyle(e.regulateurKmh != nil ? Color.accent : Color.doux)
-        Spacer()
-        Batterie(pct: e.batteriePct, tempC: e.tempBatterieC, chauffe: e.chauffageBatterie).scaleEffect(0.85)
-      }
-      HStack(alignment: .firstTextBaseline) {
-        Text(textePuissance(e.puissanceKw)).font(.system(size: 20, weight: .semibold, design: .monospaced))
-        Text("kW").font(.caption2).foregroundStyle(Color.doux)
-        Spacer()
-        Text(texteConsoInstantanee(e.consoInstantanee)).font(.system(size: 20, weight: .semibold, design: .monospaced))
-        Text("· \(nombre(e.moyenneKwh100, decimales: 1))").font(.system(size: 18, weight: .semibold)).foregroundStyle(Color.accent)
-        Text("kWh/100").font(.caption2).foregroundStyle(Color.doux)
-      }
-      .foregroundStyle(Color.texte)
-      HStack {
-        Info("Trajet", nombre(e.distanceKm, decimales: 1), "km")
-        Spacer()
-        Vent(vent: e.vent, vitesse: e.ventKmh)
-        Spacer()
-        Button { t.arreter() } label: { Image(systemName: "stop.fill") }.buttonStyle(BoutonPetit())
+        GridRow {
+          Tuile(legende: "Conso", valeur: sansEspaces(texteConsoInstantanee(e.consoInstantanee)), unite: "kWh/100") {
+            Text("moyenne \(nombre(e.moyenneKwh100, decimales: 1))")
+          }
+          Tuile(legende: "Trajet", valeur: nombre(e.distanceKm, decimales: 1), unite: "km") {
+            Text(e.vent.map { "\($0.libelle.lowercased()) \(nombre(e.ventKmh)) km/h" } ?? "vent --")
+          }
+          .overlay(alignment: .topTrailing) {
+            Button { t.arreter() } label: { Image(systemName: "stop.fill").font(.system(size: 12)) }
+              .buttonStyle(BoutonPetit()).padding(6)
+          }
+        }
       }
     }
     .padding(.vertical, 4)
+  }
+
+  /// Même code couleur que l'icône de batterie de l'écran normal.
+  var couleurBatterie: Color {
+    guard let p = e.batteriePct else { return .texte }
+    return p <= 10 ? .rouge : p <= 20 ? .ambre : .texte
+  }
+}
+
+/// Les textes de puissance et de conso sont complétés d'espaces (largeur fixe) : inutile dans une case alignée à gauche.
+func sansEspaces(_ texte: String) -> String { texte.trimmingCharacters(in: .whitespaces) }
+
+/// Case titrée : titre en petites capitales, gros chiffre et unité, détail plus petit dessous.
+struct Tuile<Detail: View>: View {
+  let legende: String, valeur: String, unite: String
+  var couleur: Color = .texte
+  @ViewBuilder var detail: Detail
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 2) {
+      Legende(legende)
+      HStack(alignment: .firstTextBaseline, spacing: 3) {
+        Text(valeur).font(.system(size: 26, weight: .semibold)).monospacedDigit().foregroundStyle(couleur)
+        Text(unite).font(.caption2).foregroundStyle(Color.doux)
+      }
+      .lineLimit(1).minimumScaleFactor(0.7)
+      detail.font(.system(size: 12)).foregroundStyle(Color.doux).lineLimit(1).frame(height: 15)
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .padding(.horizontal, 12).padding(.vertical, 8)
+    .background(Color.verre, in: .rect(cornerRadius: 12))
+    .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.bord))
   }
 }
 
@@ -285,6 +335,7 @@ struct Compteur: View {
   let vitesseKmh: Double
   let limiteKmh: Double?
   let autopilotActif: Bool
+  var chiffres = true // false sur l'écran carte : petit compteur, les chiffres chevaucheraient la vitesse
   static let vitesseMax = 200.0
   static let debut = -135.0, fin = 135.0 // arc de 270°, 0° = en haut
 
@@ -305,7 +356,7 @@ struct Compteur: View {
                     style: StrokeStyle(lineWidth: 12, lineCap: .round))
             .shadow(color: (depasse ? Color.rouge : Color.accent).opacity(0.6), radius: 6)
         }
-        Graduations(rayon: r, centre: centre, angle: angle)
+        Graduations(rayon: r, centre: centre, angle: angle, chiffres: chiffres)
         if let limiteKmh {
           Trait(angle: angle(limiteKmh), r1: r - 10, r2: r + 10, centre: centre)
             .stroke(Color.rouge, style: StrokeStyle(lineWidth: 4, lineCap: .round))
@@ -351,13 +402,14 @@ struct Graduations: View {
   let rayon: Double
   let centre: CGPoint
   let angle: (Double) -> Double
+  var chiffres = true
   var body: some View {
     ZStack {
       ForEach(Array(stride(from: 0, through: Int(Compteur.vitesseMax), by: 10)), id: \.self) { v in
         let majeure = v % 20 == 0
         Trait(angle: angle(Double(v)), r1: rayon - 14, r2: rayon - (majeure ? 24 : 19), centre: centre)
           .stroke(Color.white.opacity(majeure ? 0.5 : 0.25), lineWidth: majeure ? 2 : 1)
-        if majeure {
+        if majeure && chiffres {
           Text("\(v)").font(.system(size: 10)).foregroundStyle(Color.doux)
             .position(pointArc(centre, rayon - 36, angle(Double(v))))
         }

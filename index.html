@@ -54,12 +54,15 @@
       </div>
       <div class="legende">Limitation</div>
 
+      <div class="tuile t-regul"> <!-- « tuile » : invisible sur l'écran normal, case titrée sur l'écran carte -->
       <div class="regulateur" id="regulateur">
         <svg viewBox="0 0 24 24" class="ico" aria-hidden="true"><path d="M12 4a9 9 0 0 0-9 9h2a7 7 0 0 1 14 0h2a9 9 0 0 0-9-9Zm4.2 4.4-4.9 4.2a1.5 1.5 0 1 0 1.9 1.9l4.2-4.9-1.2-1.2Z"/></svg>
         <span id="regul-val">--</span><small>km/h</small>
       </div>
       <div class="legende">Régulateur</div>
+      </div>
 
+      <div class="tuile t-batterie">
       <div class="batterie" id="batterie">
         <div class="batterie-corps"><div class="batterie-niveau" id="batterie-niveau"></div></div>
         <span id="batterie-val">--</span><small>%</small>
@@ -67,6 +70,7 @@
         <svg viewBox="0 0 24 24" class="batterie-chauffe" id="batterie-chauffe" hidden aria-label="Préchauffage batterie"><title>Préchauffage batterie</title><path d="M7 3c-1.5 2 1.5 3.5 0 6M12 3c-1.5 2 1.5 3.5 0 6M17 3c-1.5 2 1.5 3.5 0 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><rect x="3" y="12" width="18" height="9" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 16.5h8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><!-- voyant de préchauffage (Teslemetry BatteryHeaterOn) -->
       </div>
       <div class="legende">Batterie</div>
+      </div>
     </section>
 
     <!-- Centre : compteur de vitesse -->
@@ -108,9 +112,13 @@
         <text x="22" y="112" class="petit">RÉCUP</text>
         <text x="178" y="112" class="petit" text-anchor="end">PUISSANCE</text>
       </svg>
-      <div class="puissance"><span id="puissance">--</span><small>kW</small></div>
+      <div class="tuile t-puissance">
+        <div class="legende carte-seule">Puissance</div>
+        <div class="puissance"><span id="puissance">--</span><small>kW</small></div>
+      </div>
 
       <div class="conso">
+        <div class="legende carte-seule">Conso</div>
         <div class="bloc">
           <div class="legende">Instantanée</div>
           <div class="valeur"><span id="conso-inst">--</span><small>kWh/100 km</small></div>

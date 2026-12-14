@@ -256,6 +256,62 @@ button:active { transform: scale(0.97); }
 .navigation .bas .info .valeur { font-size: clamp(16px, 3.4vh, 28px); }
 .navigation .vent-svg { width: clamp(34px, 6vh, 52px); height: clamp(34px, 6vh, 52px); }
 
+/* Écran carte en paysage : compteur (limitation et régulateur dans ses coins), puis 4 cases titrées de même taille.
+   Les « .tuile » n'ont aucun effet sur l'écran normal (display: contents) et deviennent des cases ici. */
+.tuile { display: contents; }
+.carte-seule { display: none; }
+@media (orientation: landscape) {
+  #cockpit.navigation {
+    grid-template-columns: 1.55fr minmax(0, 0.5fr) minmax(0, 0.5fr);
+    grid-template-rows: minmax(0, 1fr) auto auto;
+    grid-template-areas: "carte centre centre" "carte puiss batt" "carte conso bas";
+    gap: 1.2vh 1vw;
+  }
+  .navigation .gauche, .navigation .droite { display: contents; }
+  .navigation .gauche > .legende { display: none; } /* « Limitation » : le panneau suffit */
+  .navigation .panneau-limite {
+    grid-area: centre; justify-self: start; align-self: start; z-index: 1;
+    width: clamp(44px, 12vh, 90px); border-width: clamp(5px, 1.4vh, 10px); font-size: clamp(18px, 5vh, 40px);
+  }
+  .navigation .chiffre { display: none; } /* petit compteur : les chiffres chevaucheraient la vitesse */
+  .navigation .vitesse-val { font-size: clamp(40px, 15vh, 120px); }
+  .navigation .tuile, .navigation .conso, .navigation .bas {
+    display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-start; gap: 0.2vh;
+    min-width: 0; width: auto; max-width: none; margin: 0; padding: 1vh 1vw;
+    border-radius: 14px; background: var(--verre); border: 1px solid var(--bord);
+  }
+  .navigation .tuile .legende, .navigation .conso > .legende, .navigation .bas .legende {
+    display: block; order: -1; font-size: clamp(9px, 1.4vh, 12px); letter-spacing: 0.12em;
+  }
+  .navigation .t-regul { grid-area: centre; justify-self: end; align-self: start; align-items: flex-end; background: none; border: 0; padding: 0; }
+  .navigation .t-regul:not(:has(.actif)) { visibility: hidden; } /* régulateur affiché seulement en marche */
+  .navigation .t-puissance { grid-area: puiss; }
+  .navigation .t-batterie { grid-area: batt; }
+  .navigation .conso { grid-area: conso; }
+  .navigation .bas { grid-area: bas; position: relative; }
+  .navigation .regulateur, .navigation .batterie, .navigation .puissance,
+  .navigation .conso .bloc .valeur, .navigation .bas .info .valeur { margin: 0; font-size: clamp(18px, 5vh, 34px); }
+  .navigation .batterie { white-space: nowrap; }
+  .navigation .batterie-temp { font-size: 0.55em; }
+  .navigation #puissance, .navigation #conso-inst { width: auto; white-space: normal; } /* sans espaces de remplissage : aligné à gauche */
+  .navigation .bloc { padding: 0; background: none; border: 0; }
+  .navigation .bloc .legende { display: none; }
+  .navigation .bloc small { display: inline; font-size: 0.42em; margin-left: 0.35em; }
+  .navigation .bloc + .bloc .valeur { font-size: clamp(11px, 1.8vh, 15px); color: var(--doux); }
+  .navigation .bloc + .bloc .valeur::before { content: "moyenne "; }
+  .navigation .bloc + .bloc small { font-size: 1em; }
+  /* case Trajet : distance, vent en petit dessous, bouton ■ dans le coin */
+  .navigation .bas > .info:nth-child(2), .navigation .bas > .info:nth-child(3), .navigation .bas > .info:nth-child(5), .navigation #btn-nouveau { display: none; }
+  .navigation .bas .vent { flex-direction: row; align-items: center; gap: 6px; }
+  .navigation .bas .vent .vent-svg { width: clamp(18px, 3.4vh, 26px); height: clamp(18px, 3.4vh, 26px); }
+  .navigation .bas .vent > div { display: flex; align-items: baseline; gap: 6px; }
+  .navigation .bas .vent .legende { order: 0; text-transform: none; letter-spacing: 0; font-size: clamp(11px, 1.8vh, 15px); }
+  .navigation .bas .vent .valeur { font-size: clamp(11px, 1.8vh, 15px); color: var(--doux); }
+  .navigation .bas .vent small { font-size: 1em; }
+  .navigation .actions { position: absolute; top: 0.8vh; right: 0.6vw; }
+  .navigation .actions button { padding: 4px 10px; }
+}
+
 /* ---------- Portrait (téléphone tenu verticalement) ---------- */
 @media (orientation: portrait) {
   #cockpit {
