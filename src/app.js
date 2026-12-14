@@ -16,6 +16,8 @@ import { resumeTrajet, majHistorique, historiqueCsv, texteDate, texteHeure } fro
 import { fusionnerHistoriques, retirerSupprimes } from './lib/sauvegarde.js';
 import { sauvegardeConfiguree, derniereSauvegarde, lireAdresseSauvegarde, enregistrerAdresseSauvegarde, enregistrerMotDePasseSauvegarde, envoyerHistorique, recupererHistorique, recupererSupprimes, noterDejaSauvegardes } from './sources/sauvegarde.js';
 import { construire, afficher, afficherModeNavigation, afficherHistorique } from './ui.js';
+import { suivreZoneDanger } from './lib/radars.js';
+import { debloquerSon, sonZoneDanger } from './son.js';
 
 const params = new URLSearchParams(location.search);
 const $ = (id) => document.getElementById(id);
@@ -30,6 +32,9 @@ let mapbox = new MapboxLimitService(); // Mapbox : source principale si une clé
 const meteo = new WeatherService();
 let tesla = new TeslaNonConnectee();
 const teslogic = new Teslogic(); // boîtier branché sur la voiture (Bluetooth) : prioritaire quand il émet
+// Radars fixes de vitesse (outils/radars.py) : seulement pour afficher « Zone de danger », jamais leur position
+let radars = [];
+fetch('data/radars.json').then((r) => r.json()).then((liste) => { radars = liste; }).catch(() => {});
 
 // Dernières valeurs reçues
 const etat = {
@@ -52,6 +57,7 @@ const etat = {
   // Sert à décider, au redémarrage, si c'est un nouveau trajet (fin automatique des trajets).
   parque: null,
   dernierRapport: null, // dernier rapport de boîte connu (boîtier, Teslemetry ; 'P' aussi voiture endormie)
+  zoneDanger: false, // dans une zone de danger (radar fixe à proximité)
 };
 
 // Le boîtier Teslogic émet plusieurs fois par seconde : au-delà de 3 s sans rien, on revient aux autres sources.
@@ -81,6 +87,9 @@ function surPosition(p) {
   // ils repoussaient sa fin, et le départ suivant n'était plus reconnu comme un nouveau trajet.
   if (roule || !arretFini) trip.addPosition(p);
   choisirLimite(p);
+  const zone = suivreZoneDanger(p, radars, etat.zoneDanger);
+  etat.zoneDanger = zone.dedans;
+  if (zone.entree) sonZoneDanger(); // son distinct des bips de la voiture, une fois à l'entrée
   etat.meteo = meteo.update(p);
   if ('vitesseGpsKmh' in tesla) tesla.vitesseGpsKmh = p.speed * 3.6; // sert à deviner l'unité du régulateur
   if (simulation) simulation.ventDeFaceMs = ventRelatif()?.face / 3.6 || 0; // la vraie météo influence la conso simulée
@@ -212,6 +221,7 @@ function calculerEcran() {
     dureeS: trip.dureeS(maintenant),
     vent,
     temperature: m?.temperature ?? null,
+    zoneDanger: etat.zoneDanger,
     sourceLimite: limiteVoiture ? 'Voiture' : etat.sourceLimite,
     diagTesla: diagnosticVisible ? { etat: tesla.etat, ...tesla.diag } : null,
     diagTeslogic: diagnosticVisible && mode === 'reel' ? { etat: teslogic.etat, ...teslogic.diag } : null,
@@ -243,7 +253,9 @@ function ventRelatif() {
 let simulation = null;
 
 async function demarrer(nouveauMode, reprendre) {
+  debloquerSon(); // au toucher de « Démarrer » : le navigateur n'autorise le son qu'après un geste
   mode = nouveauMode;
+  etat.zoneDanger = false;
   etat.nav = {};
   changerModeNavigation(false);
   const sauvegarde = reprendre ? JSON.parse(localStorage.getItem(cleTrajet()) || 'null') : null;

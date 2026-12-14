@@ -55,6 +55,7 @@ public struct Ecran: Equatable, Sendable {
   public var heureArrivee: Date?
   public var teslaRecente: Bool
   public var boitierRecent: Bool
+  public var zoneDanger: Bool // radar fixe à proximité : « Zone de danger », jamais sa position
 }
 
 public struct Conduite: Sendable {
@@ -69,6 +70,11 @@ public struct Conduite: Sendable {
   public var limite: LimiteRoute?
   public var sourceLimite: SourceLimite?
   public var meteo: Meteo?
+  /// Radars fixes de vitesse (radarsFrance dans l'app ; vide par défaut pour les tests).
+  public var radars: [Radar] = []
+  public private(set) var zoneDanger = false
+  /// Vrai si la dernière position vient d'entrer dans une zone de danger (l'app joue alors son son).
+  public private(set) var entreeZoneDanger = false
 
   // Tesla (Teslemetry ou démo)
   var puissanceTesla: Double?
@@ -101,6 +107,7 @@ public struct Conduite: Sendable {
   public mutating func recevoirPosition(_ p: PositionGPS, maintenant: Double) -> Bool {
     position = p
     positionRecueLe = maintenant
+    entreeZoneDanger = false
     // Voiture garée et déplacement lent, ou boîtier hors de portée : c'est le conducteur sans sa voiture
     // (à pied, en RER… app restée ouverte), pas un trajet.
     let boitierPerdu = dernierBoitier.isFinite && !boitierRecent(maintenant)
@@ -119,6 +126,9 @@ public struct Conduite: Sendable {
     // Après un vrai arrêt, les déplacements lents (sortie de place au pas) n'appartiennent plus à l'ancien trajet :
     // ils repoussaient sa fin, et le départ suivant n'était plus reconnu comme un nouveau trajet.
     if roule || !arretFini { trajet.ajouterPosition(p) }
+    let zone = suivreZoneDanger(Point(lat: p.lat, lon: p.lon), radars: radars, dedans: zoneDanger)
+    zoneDanger = zone.dedans
+    entreeZoneDanger = zone.entree
     return nouveau
   }
 
@@ -224,7 +234,8 @@ public struct Conduite: Sendable {
       navigation: nav,
       heureArrivee: heureArrivee(maintenantMs: navigationRecueLe, minutes: navigation.minutesArrivee),
       teslaRecente: teslaOk,
-      boitierRecent: boitierOk
+      boitierRecent: boitierOk,
+      zoneDanger: zoneDanger
     )
   }
 

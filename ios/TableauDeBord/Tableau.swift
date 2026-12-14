@@ -42,6 +42,7 @@ final class Tableau {
     mode = demo ? .demo : .reel
     modeCarte = false
     conduite = Conduite(trajet: reprendre ? Stockage.trajetEnCours(demo: demo) ?? Trajet() : Trajet())
+    conduite.radars = radarsFrance
     historique = Stockage.historique(demo: demo)
     dernierMouvementEnregistre = nil
     maintenantMs = Date().timeIntervalSince1970 * 1000
@@ -104,6 +105,7 @@ final class Tableau {
       sauvegarder()
       sauvegarderEnLigne()
     }
+    if conduite.entreeZoneDanger { Son.zoneDanger() } // son distinct des bips de la voiture, une fois à l'entrée
     choisirLimite(p)
     conduite.meteo = meteo.mettreAJour(p)
     teslemetry.vitesseGpsKmh = (p.vitesse ?? 0) * 3.6

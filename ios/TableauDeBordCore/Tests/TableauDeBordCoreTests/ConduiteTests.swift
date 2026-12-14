@@ -173,3 +173,14 @@ private func boitier(rapport: String? = nil, vitesse: Double? = nil, puissance: 
   #expect(e.angleMortGauche); #expect(!e.angleMortDroit)
   #expect(!c.ecran(maintenant: 4000).angleMortGauche) // boîtier muet depuis plus de 3 s
 }
+
+@Test("conduite : zone de danger, son à l'entrée seulement") func zoneDangerConduite() {
+  var c = Conduite()
+  c.radars = [Radar(lat: 48.02, lon: 2, vmaKmh: 80)] // zone de 2 km autour
+  c.recevoirPosition(roule(48, t: 0), maintenant: 0) // à 2,2 km
+  #expect(!c.ecran(maintenant: 0).zoneDanger); #expect(!c.entreeZoneDanger)
+  c.recevoirPosition(roule(48.005, t: 30000), maintenant: 30000) // à 1,7 km
+  #expect(c.ecran(maintenant: 30000).zoneDanger); #expect(c.entreeZoneDanger)
+  c.recevoirPosition(roule(48.01, t: 60000), maintenant: 60000)
+  #expect(c.ecran(maintenant: 60000).zoneDanger); #expect(!c.entreeZoneDanger)
+}

@@ -85,6 +85,14 @@ small { font-size: 0.42em; color: var(--doux); margin-left: 0.35em; font-weight:
   width: clamp(22px, 4.5vh, 40px); height: clamp(22px, 4.5vh, 40px); color: var(--bleu-tesla);
   filter: drop-shadow(0 0 8px rgba(62, 130, 255, 0.6)); }
 .volant[hidden] { display: none; }
+/* Zone de danger (radar fixe à proximité) : dans l'ouverture en bas du compteur */
+.zone-danger {
+  position: absolute; left: 50%; bottom: 3%; transform: translateX(-50%); white-space: nowrap;
+  padding: 0.5vh 1.2vw; border-radius: 99px; border: 1px solid var(--ambre); background: rgba(255, 181, 71, 0.14);
+  color: var(--ambre); font-size: clamp(11px, 2.2vh, 18px); font-weight: 500; letter-spacing: 0.12em; text-transform: uppercase;
+}
+.zone-danger::before { content: "⚠ "; }
+.zone-danger[hidden] { display: none; }
 
 /* ---------- Limitation et régulateur ---------- */
 .panneau-limite {

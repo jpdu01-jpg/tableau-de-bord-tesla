@@ -21,7 +21,7 @@ struct Cockpit: View {
           BarreHaut(e: e)
           HStack(alignment: .center, spacing: 12) {
             ColonneGauche(e: e).frame(width: 160)
-            Compteur(vitesseKmh: e.vitesseKmh, limiteKmh: e.limiteKmh, autopilotActif: e.autopilotActif)
+            Compteur(vitesseKmh: e.vitesseKmh, limiteKmh: e.limiteKmh, autopilotActif: e.autopilotActif, zoneDanger: e.zoneDanger)
               .frame(maxWidth: .infinity, maxHeight: .infinity)
             ColonneDroite(e: e).frame(width: 190)
           }
@@ -67,7 +67,7 @@ struct CompteursCompacts: View {
   var body: some View {
     VStack(spacing: 8) {
       ZStack(alignment: .top) {
-        Compteur(vitesseKmh: e.vitesseKmh, limiteKmh: e.limiteKmh, autopilotActif: e.autopilotActif, chiffres: false)
+        Compteur(vitesseKmh: e.vitesseKmh, limiteKmh: e.limiteKmh, autopilotActif: e.autopilotActif, chiffres: false, zoneDanger: e.zoneDanger)
         HStack(alignment: .top) {
           PanneauLimite(limiteKmh: e.limiteKmh).scaleEffect(0.75).frame(width: 58, height: 58)
           Spacer()
@@ -336,6 +336,7 @@ struct Compteur: View {
   let limiteKmh: Double?
   let autopilotActif: Bool
   var chiffres = true // false sur l'écran carte : petit compteur, les chiffres chevaucheraient la vitesse
+  var zoneDanger = false // radar fixe à proximité : jamais sa position (interdit), seulement une longue zone autour
   static let vitesseMax = 200.0
   static let debut = -135.0, fin = 135.0 // arc de 270°, 0° = en haut
 
@@ -369,6 +370,15 @@ struct Compteur: View {
             .foregroundStyle(Color.bleuTesla).opacity(autopilotActif ? 1 : 0).padding(.top, 4)
         }
         .position(centre)
+        if zoneDanger {
+          // dans l'ouverture en bas du compteur
+          Label("ZONE DE DANGER", systemImage: "exclamationmark.triangle.fill")
+            .font(.system(size: max(11, taille * 0.045), weight: .semibold)).kerning(1).lineLimit(1).fixedSize()
+            .foregroundStyle(Color.ambre)
+            .padding(.horizontal, 10).padding(.vertical, 4)
+            .background(Color.ambre.opacity(0.14), in: .capsule).overlay(Capsule().stroke(Color.ambre))
+            .position(x: centre.x, y: centre.y + r * 0.92)
+        }
       }
     }
   }
