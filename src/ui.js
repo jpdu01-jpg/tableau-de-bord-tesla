@@ -133,6 +133,7 @@ export function afficher(e) {
 
   // Consommation
   $('conso-inst').textContent = texteConsoInstantanee(e.instantKwh100); // 4 caractères : le pavé ne change pas de taille
+  document.querySelector('.conso').classList.toggle('recup', (e.instantKwh100 ?? 0) < 0); // case verte en récupération
   $('barre-inst').style.width = `${Math.min(100, Math.max(0, ((e.instantKwh100 ?? 0) / CONSO_BARRE_MAX) * 100))}%`;
   $('conso-moy').textContent = nombre(e.moyenneKwh100, 1);
 

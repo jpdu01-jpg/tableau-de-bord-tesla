@@ -12,6 +12,21 @@ private func pos(_ lat: Double, t: Double, precision: Double = 5, vitesse: Doubl
 @Test("20 kW à 100 km/h = 20 kWh/100 km") func conso() { #expect(consoInstantanee(puissanceKw: 20, vitesseKmh: 100) == 20) }
 @Test("consommation instantanée à l'arrêt → nil") func consoArret() { #expect(consoInstantanee(puissanceKw: 2, vitesseKmh: 0) == nil) }
 
+@Test("conso instantanée : puissance moyennée sur les 3 dernières secondes") func puissanceLissee() {
+  #expect(lissageConsoMs == 3000)
+  var p = PuissanceLissee()
+  #expect(p.moyenne == nil)
+  p.ajouter(10, t: 0)
+  #expect(p.moyenne == 10)
+  p.ajouter(30, t: 1000)
+  p.ajouter(20, t: 2000)
+  #expect(p.moyenne == 20) // (10 + 30 + 20) / 3
+  p.ajouter(40, t: 3000) // la mesure de t = 0 sort de la fenêtre
+  #expect(p.moyenne == 30) // (30 + 20 + 40) / 3
+  p.ajouter(-5, t: 20000) // après une coupure, seules les mesures récentes comptent
+  #expect(p.moyenne == -5)
+}
+
 @Test("distance : deux points à ~111 m") func distanceDeuxPoints() {
   var t = Trajet()
   t.ajouterPosition(pos(48, t: 0)); t.ajouterPosition(pos(48.001, t: 5000))

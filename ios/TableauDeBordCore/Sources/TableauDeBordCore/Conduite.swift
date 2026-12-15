@@ -65,6 +65,8 @@ public struct Conduite: Sendable {
   public static let batterieValideMs = 10 * 60000.0
 
   public var trajet = Trajet()
+  /// Puissance des 3 dernières secondes, pour la consommation instantanée affichée
+  public private(set) var puissanceLissee = PuissanceLissee()
   public private(set) var position: PositionGPS?
   public private(set) var positionRecueLe = 0.0
   public var limite: LimiteRoute?
@@ -163,7 +165,10 @@ public struct Conduite: Sendable {
     if let v = d.limiteKmh { boitier.limiteKmh = v }
     if let v = d.rapport { boitier.rapport = v }
     dernierBoitier = t
-    if let kw = d.puissanceKw { trajet.ajouterPuissance(kw, t: t) }
+    if let kw = d.puissanceKw {
+      trajet.ajouterPuissance(kw, t: t)
+      puissanceLissee.ajouter(kw, t: t)
+    }
     return gare
   }
 
@@ -181,7 +186,10 @@ public struct Conduite: Sendable {
     let gare = m.donnees.rapport.map { noterRapport($0) } ?? false
     if let kw = m.donnees.puissanceKw {
       puissanceTesla = kw
-      if !boitierRecent(t) { trajet.ajouterPuissance(kw, t: t) } // le boîtier, bien plus précis, s'en charge
+      if !boitierRecent(t) { // le boîtier, bien plus précis, s'en charge
+        trajet.ajouterPuissance(kw, t: t)
+        puissanceLissee.ajouter(kw, t: t)
+      }
     }
     if let r = m.donnees.regulateurKmh { regulateurTesla = r }
     if let a = m.autopilotActif { autopilotTesla = a }
@@ -223,7 +231,8 @@ public struct Conduite: Sendable {
       angleMortGauche: b.angleMortGauche ?? (demo && angleMortDemo.gauche),
       angleMortDroit: b.angleMortDroit ?? (demo && angleMortDemo.droit),
       puissanceKw: puissance,
-      consoInstantanee: consoInstantanee(puissanceKw: puissance, vitesseKmh: vitesse),
+      // puissance moyennée sur 3 s : chiffre plus stable (la puissance affichée, elle, reste instantanée)
+      consoInstantanee: puissance.flatMap { consoInstantanee(puissanceKw: puissanceLissee.moyenne ?? $0, vitesseKmh: vitesse) },
       batteriePct: b.batteriePct ?? (maintenant - batterieTeslaLe < Self.batterieValideMs ? batterieTesla : nil),
       tempBatterieC: b.tempBatterieC ?? (demo ? tempBatterieTesla : nil),
       chauffageBatterie: chauffageBatterie,

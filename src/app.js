@@ -1,5 +1,5 @@
 // Point d'entrée : relie les sources de données, les calculs et l'affichage.
-import { Trip, instantKwhPer100, nouveauTrajetAuDepart, deplacementAPied, VITESSE_DEPART_KMH } from './lib/trip.js';
+import { Trip, PuissanceLissee, instantKwhPer100, nouveauTrajetAuDepart, deplacementAPied, VITESSE_DEPART_KMH } from './lib/trip.js';
 import { relativeWind } from './lib/wind.js';
 import { startGps } from './sources/gps.js';
 import { SpeedLimitService } from './sources/speedLimit.js';
@@ -26,6 +26,7 @@ localStorage.removeItem('myteslamate-jeton'); // abonnement MyTeslaMate résili�
 
 let mode = null; // 'reel' | 'demo'
 let trip = null;
+const puissanceLissee = new PuissanceLissee(); // pour la consommation instantanée moyennée sur 3 s
 let arreter = () => {};
 let verrouEcran = null;
 const limites = new SpeedLimitService(); // OpenStreetMap : secours
@@ -128,7 +129,10 @@ function surTeslogic(d) {
   if (d.rapport) noterRapport(d.rapport);
   Object.assign(etat.can, d);
   etat.canT = d.t;
-  if (d.powerKw != null) trip.addPower(d.powerKw, d.t);
+  if (d.powerKw != null) {
+    trip.addPower(d.powerKw, d.t);
+    puissanceLissee.ajouter(d.powerKw, d.t);
+  }
   planifierAffichage();
 }
 
@@ -150,7 +154,10 @@ function surTesla(d) {
   if (d.rapport) noterRapport(d.rapport); // mode démo
   if (d.powerKw != null) {
     etat.powerKw = d.powerKw;
-    if (!canRecente()) trip.addPower(d.powerKw, d.t); // le boîtier, bien plus précis, s'en charge
+    if (!canRecente()) { // le boîtier, bien plus précis, s'en charge
+      trip.addPower(d.powerKw, d.t);
+      puissanceLissee.ajouter(d.powerKw, d.t);
+    }
   }
   if ('cruiseKmh' in d) etat.cruiseKmh = d.cruiseKmh;
   if ('batteryTempC' in d) etat.batteryTempC = d.batteryTempC; // mode démo seulement
@@ -213,7 +220,8 @@ function calculerEcran() {
     cruiseKmh: 'cruiseKmh' in can ? can.cruiseKmh : teslaRecente ? etat.cruiseKmh : null,
     autopilotActif: can.autopilotActif ?? (teslaRecente && etat.autopilotActif === true),
     powerKw,
-    instantKwh100: instantKwhPer100(powerKw, speedKmh),
+    // puissance moyennée sur 3 s : chiffre plus stable (la puissance affichée, elle, reste instantanée)
+    instantKwh100: powerKw == null ? null : instantKwhPer100(puissanceLissee.moyenne ?? powerKw, speedKmh),
     batteryPct: can.batteryPct ?? (horlogeTesla - etat.batteryT < 10 * 60000 ? etat.batteryPct : null), // masqué si plus vieux que 10 min
     batteryTempC: can.batteryTempC ?? (mode === 'reel' ? null : etat.batteryTempC),
     chauffageBatterie: etat.chauffageBatterie === true,

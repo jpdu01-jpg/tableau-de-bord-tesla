@@ -140,6 +140,7 @@ small { font-size: 0.42em; color: var(--doux); margin-left: 0.35em; font-weight:
 .conso { display: flex; flex-direction: column; gap: 1.6vh; width: 100%; max-width: 300px; margin-top: 1vh; }
 .bloc { padding: 1.2vh 1.2vw; border-radius: 16px; background: var(--verre); border: 1px solid var(--bord); }
 .moyenne { color: var(--accent); }
+.conso.recup .bloc-inst { background: rgba(62, 230, 160, 0.14); border-color: var(--vert); } /* récupération d'énergie */
 #conso-inst, #puissance { display: inline-block; width: 4ch; text-align: right; white-space: pre; } /* largeur fixe, chiffres de même largeur */
 .barre { height: 4px; border-radius: 4px; background: rgba(255, 255, 255, 0.08); margin-top: 0.8vh; overflow: hidden; }
 .barre > div { height: 100%; width: 0; border-radius: 4px; background: linear-gradient(90deg, var(--vert), var(--accent) 50%, var(--ambre)); transition: width 0.5s; }
@@ -296,6 +297,8 @@ button:active { transform: scale(0.97); }
   .navigation .t-puissance { grid-area: puiss; }
   .navigation .t-batterie { grid-area: batt; }
   .navigation .conso { grid-area: conso; }
+  .navigation .conso.recup { background: rgba(62, 230, 160, 0.14); border-color: var(--vert); }
+  .navigation .conso.recup .bloc-inst { background: none; border: 0; }
   .navigation .bas { grid-area: bas; position: relative; }
   .navigation .regulateur, .navigation .batterie, .navigation .puissance,
   .navigation .conso .bloc .valeur, .navigation .bas .info .valeur { margin: 0; font-size: clamp(18px, 5vh, 34px); }

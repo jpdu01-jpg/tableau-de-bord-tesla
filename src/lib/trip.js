@@ -52,6 +52,28 @@ export function instantKwhPer100(puissanceKw, vitesseKmh) {
   return (puissanceKw / vitesseKmh) * 100;
 }
 
+/** Durée sur laquelle la puissance est moyennée pour la consommation instantanée (affichage plus stable). */
+export const LISSAGE_CONSO_MS = 3000;
+
+/** Moyenne de la puissance sur les dernières secondes (avant la mesure la plus récente). */
+export class PuissanceLissee {
+  constructor(fenetreMs = LISSAGE_CONSO_MS) {
+    this.fenetreMs = fenetreMs;
+    this.mesures = []; // [{kw, t}], de la plus ancienne à la plus récente
+  }
+
+  ajouter(kw, t) {
+    this.mesures.push({ kw, t });
+    this.mesures = this.mesures.filter((m) => m.t > t - this.fenetreMs && m.t <= t);
+  }
+
+  /** Puissance moyenne en kW, null sans mesure. */
+  get moyenne() {
+    if (!this.mesures.length) return null;
+    return this.mesures.reduce((s, m) => s + m.kw, 0) / this.mesures.length;
+  }
+}
+
 export class Trip {
   constructor(etat = null) {
     this.distanceM = 0;

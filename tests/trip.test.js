@@ -1,10 +1,25 @@
 import { test, egal, proche } from './harness.js';
-import { Trip, powerKw, instantKwhPer100, nouveauTrajetAuDepart, deplacementAPied, PAUSE_PARKING_MS, PAUSE_SANS_INFO_MS, PAUSE_MAX_MS } from '../src/lib/trip.js';
+import { Trip, PuissanceLissee, LISSAGE_CONSO_MS, powerKw, instantKwhPer100, nouveauTrajetAuDepart, deplacementAPied, PAUSE_PARKING_MS, PAUSE_SANS_INFO_MS, PAUSE_MAX_MS } from '../src/lib/trip.js';
 
 test('puissance : 400 V × 50 A = 20 kW', () => egal(powerKw(400, 50), 20));
 test('puissance : donnée manquante → null', () => egal(powerKw(400, null), null));
 test('20 kW à 100 km/h = 20 kWh/100 km', () => egal(instantKwhPer100(20, 100), 20));
 test('consommation instantanée à l\'arrêt → null', () => egal(instantKwhPer100(2, 0), null));
+
+test('conso instantanée : puissance moyennée sur les 3 dernières secondes', () => {
+  egal(LISSAGE_CONSO_MS, 3000);
+  const p = new PuissanceLissee();
+  egal(p.moyenne, null);
+  p.ajouter(10, 0);
+  egal(p.moyenne, 10);
+  p.ajouter(30, 1000);
+  p.ajouter(20, 2000);
+  egal(p.moyenne, 20); // (10 + 30 + 20) / 3
+  p.ajouter(40, 3000); // la mesure de t = 0 sort de la fenêtre
+  egal(p.moyenne, 30); // (30 + 20 + 40) / 3
+  p.ajouter(-5, 20000); // après une coupure, seules les mesures récentes comptent
+  egal(p.moyenne, -5);
+});
 
 test('distance : deux points à ~111 m', () => {
   const t = new Trip();

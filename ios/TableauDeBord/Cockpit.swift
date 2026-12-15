@@ -102,7 +102,8 @@ struct CompteursCompacts: View {
           }
         }
         GridRow {
-          Tuile(legende: "Conso", valeur: sansEspaces(texteConsoInstantanee(e.consoInstantanee)), unite: "kWh/100") {
+          Tuile(legende: "Conso", valeur: sansEspaces(texteConsoInstantanee(e.consoInstantanee)), unite: "kWh/100",
+                teinte: (e.consoInstantanee ?? 0) < 0 ? .vert : nil) { // vert en récupération
             Text("moyenne \(nombre(e.moyenneKwh100, decimales: 1))")
           }
           Tuile(legende: "Trajet", valeur: nombre(e.distanceKm, decimales: 1), unite: "km") {
@@ -132,6 +133,7 @@ func sansEspaces(_ texte: String) -> String { texte.trimmingCharacters(in: .whit
 struct Tuile<Detail: View>: View {
   let legende: String, valeur: String, unite: String
   var couleur: Color = .texte
+  var teinte: Color? = nil // fond et bord colorés (ex. vert en récupération)
   @ViewBuilder var detail: Detail
 
   var body: some View {
@@ -146,8 +148,8 @@ struct Tuile<Detail: View>: View {
     }
     .frame(maxWidth: .infinity, alignment: .leading)
     .padding(.horizontal, 12).padding(.vertical, 8)
-    .background(Color.verre, in: .rect(cornerRadius: 12))
-    .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.bord))
+    .background(teinte?.opacity(0.14) ?? Color.verre, in: .rect(cornerRadius: 12))
+    .overlay(RoundedRectangle(cornerRadius: 12).stroke(teinte ?? Color.bord))
   }
 }
 
@@ -461,8 +463,9 @@ struct ColonneDroite: View {
         }
       }
       .padding(10)
-      .background(Color.verre, in: .rect(cornerRadius: 12))
-      .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.bord))
+      // vert en récupération d'énergie
+      .background((e.consoInstantanee ?? 0) < 0 ? Color.vert.opacity(0.14) : Color.verre, in: .rect(cornerRadius: 12))
+      .overlay(RoundedRectangle(cornerRadius: 12).stroke((e.consoInstantanee ?? 0) < 0 ? Color.vert : Color.bord))
     }
     .foregroundStyle(Color.texte)
   }

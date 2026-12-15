@@ -42,6 +42,28 @@ public func consoInstantanee(puissanceKw: Double?, vitesseKmh: Double?) -> Doubl
   return puissanceKw / vitesseKmh * 100
 }
 
+/// Durée sur laquelle la puissance est moyennée pour la consommation instantanée (affichage plus stable).
+public let lissageConsoMs = 3000.0
+
+/// Moyenne de la puissance sur les dernières secondes (avant la mesure la plus récente).
+public struct PuissanceLissee: Equatable, Sendable {
+  public var fenetreMs: Double
+  private var mesures: [(kw: Double, t: Double)] = []
+  public init(fenetreMs: Double = lissageConsoMs) { self.fenetreMs = fenetreMs }
+
+  public mutating func ajouter(_ kw: Double, t: Double) {
+    mesures.append((kw, t))
+    mesures.removeAll { $0.t <= t - fenetreMs || $0.t > t }
+  }
+
+  /// Puissance moyenne en kW, nil sans mesure.
+  public var moyenne: Double? { mesures.isEmpty ? nil : mesures.reduce(0) { $0 + $1.kw } / Double(mesures.count) }
+
+  public static func == (a: Self, b: Self) -> Bool {
+    a.fenetreMs == b.fenetreMs && a.mesures.map(\.kw) == b.mesures.map(\.kw) && a.mesures.map(\.t) == b.mesures.map(\.t)
+  }
+}
+
 /// Position GPS : vitesse en m/s, t en millisecondes.
 public struct PositionGPS: Equatable, Codable, Sendable {
   public var lat: Double, lon: Double
