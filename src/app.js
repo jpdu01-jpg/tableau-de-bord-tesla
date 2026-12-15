@@ -17,6 +17,7 @@ import { fusionnerHistoriques, retirerSupprimes } from './lib/sauvegarde.js';
 import { sauvegardeConfiguree, derniereSauvegarde, lireAdresseSauvegarde, enregistrerAdresseSauvegarde, enregistrerMotDePasseSauvegarde, envoyerHistorique, recupererHistorique, recupererSupprimes, noterDejaSauvegardes } from './sources/sauvegarde.js';
 import { construire, afficher, afficherModeNavigation, afficherHistorique } from './ui.js';
 import { suivreZoneDanger } from './lib/radars.js';
+import { stationsProches } from './lib/stations.js';
 import { debloquerSon, sonZoneDanger } from './son.js';
 
 const params = new URLSearchParams(location.search);
@@ -35,6 +36,9 @@ const teslogic = new Teslogic(); // boîtier branché sur la voiture (Bluetooth)
 // Radars fixes de vitesse (outils/radars.py) : seulement pour afficher « Zone de danger », jamais leur position
 let radars = [];
 fetch('data/radars.json').then((r) => r.json()).then((liste) => { radars = liste; }).catch(() => {});
+// Stations rapides (outils/bornes.py) : Superchargeurs Tesla et Electra affichés sur la carte
+let bornes = [];
+fetch('data/bornes.json').then((r) => r.json()).then((liste) => { bornes = liste; }).catch(() => {});
 
 // Dernières valeurs reçues
 const etat = {
@@ -233,7 +237,8 @@ function calculerEcran() {
       minutesArrivee: etat.nav.minutesArrivee == null ? null : Math.max(0, etat.nav.minutesArrivee - (maintenant - etat.navRecueLe) / 60000),
       heureArrivee: heureArrivee(etat.navRecueLe, etat.nav.minutesArrivee),
     },
-    carte: { position: p, cap: p?.heading, vitesseKmh: speedKmh, trace: etat.nav.trace, destinationPos: etat.nav.destinationPos },
+    carte: { position: p, cap: p?.heading, vitesseKmh: speedKmh, trace: etat.nav.trace, destinationPos: etat.nav.destinationPos,
+      stations: stationsProches(bornes, p) },
     statuts: {
       'st-gps': Date.now() - etat.recuLe < 10000 ? 'ok' : 'attente',
       'st-osm': etat.sourceLimite === 'Mapbox' ? (mapbox.etat === 'refuse' ? 'erreur' : mapbox.etat) : limites.etat,

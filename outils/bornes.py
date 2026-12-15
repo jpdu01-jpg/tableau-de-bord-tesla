@@ -7,6 +7,7 @@ Résultat : data/bornes.json, publié avec l'app sur GitHub Pages et lu par le W
 Usage (de temps en temps, pour suivre les nouvelles stations) :  python3 outils/bornes.py
 """
 import json
+import shutil
 import os
 import re
 import subprocess
@@ -82,3 +83,7 @@ if __name__ == '__main__':
         json.dump(toutes, f, ensure_ascii=False, separators=(',', ':'))
         f.write('\n')
     print(f'{len(toutes)} stations → {SORTIE} ({os.path.getsize(SORTIE) // 1024} Ko)')
+    # Même liste dans l'app iPhone (stations Tesla et Electra sur la carte)
+    copie = os.path.join(os.path.dirname(os.path.dirname(SORTIE)), 'ios', 'TableauDeBordCore', 'Sources', 'TableauDeBordCore', 'Ressources', 'bornes.json')
+    shutil.copyfile(SORTIE, copie)
+    print(f'copie → {copie}')

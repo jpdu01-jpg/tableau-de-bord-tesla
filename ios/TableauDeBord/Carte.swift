@@ -22,6 +22,12 @@ struct Carte: View {
           Marker(e.navigation.destinationNom ?? "Destination", systemImage: "flag.fill",
                  coordinate: CLLocationCoordinate2D(latitude: d.lat, longitude: d.lon)).tint(Color.bleuTesla)
         }
+        // Stations Tesla (rouge, « T ») et Electra (vert, éclair), plus petites quand la carte est dézoomée
+        ForEach(stationsProches(bornesRecharge, position: position?.point)) { s in
+          Annotation("", coordinate: CLLocationCoordinate2D(latitude: s.lat, longitude: s.lon), anchor: .center) {
+            PastilleStation(reseau: s.reseau).scaleEffect((camera.camera?.distance ?? 0) > 6000 ? 0.7 : 1)
+          }
+        }
         if let p = position {
           Annotation("", coordinate: CLLocationCoordinate2D(latitude: p.lat, longitude: p.lon), anchor: .center) {
             MarqueurVoiture().rotationEffect(.degrees((p.cap ?? 0) - camera.heading))
@@ -58,6 +64,25 @@ struct Carte: View {
     let nouvelle = MapCamera(centerCoordinate: CLLocationCoordinate2D(latitude: c.centre.lat, longitude: c.centre.lon),
                              distance: c.distanceM, heading: c.cap, pitch: c.inclinaison)
     if anime { withAnimation(.linear(duration: 0.9)) { camera = .camera(nouvelle) } } else { camera = .camera(nouvelle) }
+  }
+}
+
+/// Pastille d'une station : « T » blanc sur rouge pour Tesla, éclair blanc sur vert pour Electra.
+struct PastilleStation: View {
+  let reseau: String
+  var body: some View {
+    let tesla = reseau == "tesla"
+    ZStack {
+      Circle().fill(tesla ? Color(hex: 0xe82127) : Color(hex: 0x12b886))
+      Circle().stroke(.white, lineWidth: 1.5)
+      if tesla {
+        Text("T").font(.system(size: 14, weight: .bold)).foregroundStyle(.white)
+      } else {
+        Image(systemName: "bolt.fill").font(.system(size: 12, weight: .bold)).foregroundStyle(.white)
+      }
+    }
+    .frame(width: 26, height: 26)
+    .shadow(color: .black.opacity(0.5), radius: 2)
   }
 }
 

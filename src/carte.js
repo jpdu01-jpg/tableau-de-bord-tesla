@@ -16,6 +16,8 @@ let chargement = null;
 let traceAffichee = null;
 let destinationAffichee = null;
 let marqueurDestination = null;
+let stationsAffichees = null; // clé de la dernière liste dessinée
+let dernieresStations = [];
 
 function chargerBibliotheque() {
   if (window.mapboxgl) return Promise.resolve();
@@ -75,6 +77,17 @@ export async function ouvrirCarte(conteneur, jeton, message, position) {
     carte.addLayer({ id: 'itineraire', type: 'line', source: 'itineraire',
       layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': BLEU_TESLA, 'line-width': 7 } });
     traceAffichee = null; // force le dessin du tracé déjà reçu
+    // Stations Tesla (rouge, « T ») et Electra (vert, éclair) : sous la voiture, au-dessus de l'itinéraire
+    carte.addImage('station-tesla', icone('#e82127', 'T'), { pixelRatio: 2 });
+    carte.addImage('station-electra', icone('#12b886', 'eclair'), { pixelRatio: 2 });
+    carte.addSource('stations', { type: 'geojson', data: points(dernieresStations) });
+    carte.addLayer({ id: 'stations', type: 'symbol', source: 'stations', layout: {
+      'icon-image': ['concat', 'station-', ['get', 'reseau']],
+      'icon-size': ['interpolate', ['linear'], ['zoom'], 9, 0.55, 14, 1], // plus petites quand on dézoome
+      'icon-allow-overlap': true,
+      'icon-pitch-alignment': 'viewport', // toujours face à l'écran malgré l'inclinaison
+    } });
+    stationsAffichees = null;
   });
 
   const el = document.createElement('div');
@@ -83,12 +96,44 @@ export async function ouvrirCarte(conteneur, jeton, message, position) {
   marqueur = new window.mapboxgl.Marker({ element: el, rotationAlignment: 'map', pitchAlignment: 'map' });
 }
 
+/** Pastille ronde dessinée une fois : lettre « T » ou éclair, blanc sur la couleur du réseau. */
+function icone(couleur, dessin) {
+  const c = document.createElement('canvas');
+  c.width = c.height = 52;
+  const g = c.getContext('2d');
+  g.beginPath();
+  g.arc(26, 26, 23, 0, Math.PI * 2);
+  g.fillStyle = couleur;
+  g.fill();
+  g.lineWidth = 3;
+  g.strokeStyle = '#fff';
+  g.stroke();
+  g.fillStyle = '#fff';
+  if (dessin === 'eclair') {
+    g.beginPath();
+    [[29, 9], [15, 29], [25, 29], [22, 43], [37, 22], [27, 22], [29, 9]].forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
+    g.fill();
+  } else {
+    g.font = 'bold 28px -apple-system, Helvetica, Arial, sans-serif';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillText(dessin, 26, 28);
+  }
+  return g.getImageData(0, 0, 52, 52);
+}
+
+const points = (stations) => ({
+  type: 'FeatureCollection',
+  features: stations.map((s) => ({ type: 'Feature', properties: { reseau: s.reseau },
+    geometry: { type: 'Point', coordinates: [s.lon, s.lat] } })),
+});
+
 const ligne = (points) => ({
   type: 'Feature',
   geometry: { type: 'LineString', coordinates: points.map((p) => [p.lon, p.lat]) },
 });
 
-/** Met à jour la carte : { position, cap, vitesseKmh, trace, destinationPos }. */
+/** Met à jour la carte : { position, cap, vitesseKmh, trace, destinationPos, stations }. */
 export function majCarte(c) {
   if (!carte) return;
   if (c.position) {
@@ -111,6 +156,13 @@ export function majCarte(c) {
   if (source && c.trace !== traceAffichee) {
     source.setData(ligne(c.trace || []));
     traceAffichee = c.trace;
+  }
+  const cle = (c.stations || []).map((s) => `${s.lat},${s.lon}`).join(';');
+  const sourceStations = carte.getSource?.('stations');
+  dernieresStations = c.stations || [];
+  if (sourceStations && cle !== stationsAffichees) {
+    sourceStations.setData(points(dernieresStations));
+    stationsAffichees = cle;
   }
   if (c.destinationPos !== destinationAffichee) {
     marqueurDestination?.remove();
