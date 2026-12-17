@@ -1,0 +1,1386 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Planificateur de trajet Model Y</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+:root{--bg:#0e1316;--panel:#151c20;--card:#1c252a;--line:#2a363d;--ink:#e8eef1;--mute:#93a3ab;--acc:#3d9bff;--t1:#ff5a4f;--t2:#f5b82e;--t3:#9aa7ad;--ok:#46c28e;--warn:#f5b82e;--bad:#ff6b5f}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif}
+header{display:flex;align-items:center;gap:12px;padding:10px 16px;border-bottom:1px solid var(--line);background:var(--panel)}
+header h1{font-size:18px;margin:0;font-weight:700}
+header .car{color:var(--mute);font-size:13px}
+header .spacer{flex:1}
+#carStatus{font-size:13px;color:var(--mute)}
+main{display:grid;grid-template-columns:minmax(330px,420px) minmax(0,1fr);height:calc(100% - 53px)}
+#side{overflow:auto;background:var(--panel);border-right:1px solid var(--line)}
+#right{display:grid;grid-template-rows:minmax(0,1fr) auto;min-height:0}
+#map{min-height:300px}
+#chartWrap{border-top:1px solid var(--line);background:var(--panel);padding:8px 12px;display:none}
+#chart{width:100%;height:170px;display:block}
+nav.tabs{display:flex;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--panel);z-index:5}
+nav.tabs button{flex:1;background:none;border:0;color:var(--mute);padding:12px 4px;font:600 14px Inter,sans-serif;cursor:pointer;border-bottom:2px solid transparent}
+nav.tabs button.on{color:var(--ink);border-color:var(--acc)}
+section.tab{display:none;padding:14px 16px 28px}
+section.tab.on{display:block}
+label{display:block;font-size:13px;color:var(--mute);margin:10px 0 4px}
+input,select{width:100%;font:16px Inter,sans-serif;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:9px 10px;min-height:42px}
+input:focus,select:focus,button:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+input[type=checkbox]{width:auto;min-height:0}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.row3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
+.ac{position:relative}
+.ac ul{position:absolute;left:0;right:0;top:100%;margin:2px 0 0;padding:0;list-style:none;background:var(--card);border:1px solid var(--line);border-radius:8px;z-index:1000;max-height:260px;overflow:auto}
+.ac li{padding:8px 10px;cursor:pointer;font-size:14px}
+.ac li:hover,.ac li.sel{background:#26323a}
+.inline{display:flex;gap:6px;align-items:center}
+.inline input{flex:1}
+button.btn{font:600 15px Inter,sans-serif;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:9px 12px;min-height:42px;cursor:pointer}
+button.btn:hover{border-color:var(--acc)}
+button.primary{background:var(--acc);border-color:var(--acc);color:#fff;width:100%;margin-top:16px;font-size:16px}
+button.small{min-height:34px;padding:5px 10px;font-size:13px}
+.seg{display:flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.seg button{flex:1;border:0;background:var(--card);color:var(--mute);padding:8px;font:600 14px Inter,sans-serif;cursor:pointer;min-height:40px}
+.seg button.on{background:#26323a;color:var(--ink)}
+.hint{font-size:12.5px;color:var(--mute);margin:6px 0 0}
+.chk{display:flex;gap:8px;align-items:center;margin:8px 0;font-size:14px;color:var(--ink)}
+#progress{margin-top:14px;font-size:13.5px;color:var(--mute)}
+#progress div{padding:2px 0}
+#progress .done::before{content:"✓ ";color:var(--ok)}
+#progress .run::before{content:"… ";color:var(--acc)}
+#progress .err{color:var(--bad)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px;margin:10px 0;cursor:pointer}
+.card.sel{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc) inset}
+.card h3{margin:0 0 6px;font-size:15px;display:flex;justify-content:space-between;gap:8px}
+.kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin:8px 0}
+.kpi b{display:block;font-size:17px}
+.kpi span{font-size:11.5px;color:var(--mute)}
+.stops{margin:8px 0 0;padding:0;list-style:none}
+.stops li{display:grid;grid-template-columns:14px minmax(0,1fr) auto;gap:8px;padding:7px 0;border-top:1px solid var(--line);font-size:13.5px}
+.dot{width:12px;height:12px;border-radius:50%;margin-top:4px}
+.tier1{background:var(--t1)}.tier2{background:var(--t2)}.tier3{background:var(--t3)}
+.badge{font-size:11px;padding:1px 6px;border-radius:10px;border:1px solid var(--line);color:var(--mute);white-space:nowrap}
+.warn{color:var(--warn)}.bad{color:var(--bad)}.ok{color:var(--ok)}
+table{width:100%;border-collapse:collapse;font-size:13px;margin-top:8px}
+th,td{text-align:left;padding:5px 4px;border-bottom:1px solid var(--line)}
+th{color:var(--mute);font-weight:500}
+td.n,th.n{text-align:right}
+.big{font-size:28px;font-weight:700;line-height:1.1}
+h2{font-size:15px;margin:18px 0 6px}
+details{margin-top:10px}
+summary{cursor:pointer;color:var(--mute);font-size:13.5px}
+.legend{display:flex;gap:12px;flex-wrap:wrap;font-size:12px;color:var(--mute);margin-top:4px}
+.legend span{display:inline-flex;gap:5px;align-items:center}
+.leaflet-container{background:#1b2226;font:13px Inter,sans-serif}
+.leaflet-popup-content{font-size:13px}
+@media(max-width:860px){header .car{display:none}main{grid-template-columns:1fr;height:auto}#side{border-right:0}#right{grid-template-rows:60vh auto}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Planificateur de trajet</h1>
+  <span class="car">Model Y Grande Autonomie Propulsion</span>
+  <span class="spacer"></span>
+  <span id="carStatus">Voiture non connectée</span>
+</header>
+<main>
+<div id="side">
+  <nav class="tabs">
+    <button data-tab="trip" class="on">Trajet</button>
+    <button data-tab="res">Itinéraires</button>
+    <button data-tab="profile">Ma conduite</button>
+    <button data-tab="settings">Réglages</button>
+  </nav>
+
+  <section class="tab on" id="tab-trip">
+    <label for="from">Départ</label>
+    <div class="ac inline"><input id="from" autocomplete="off" placeholder="Adresse, ville…"><button class="btn small" id="fromCar" title="Utiliser la position de la voiture">Voiture</button><ul hidden></ul></div>
+    <label for="to">Arrivée</label>
+    <div class="ac"><input id="to" autocomplete="off" placeholder="Adresse, ville…"><ul hidden></ul></div>
+    <p class="hint">Astuce : clic droit (ou appui long) sur la carte pour placer le départ ou l'arrivée.</p>
+
+    <label>Horaire</label>
+    <div class="seg" id="timeMode"><button data-v="depart" class="on">Partir à</button><button data-v="arrive">Arriver avant</button></div>
+    <div class="row">
+      <div><label for="date">Date</label><input type="date" id="date"></div>
+      <div><label for="time">Heure</label><input type="time" id="time"></div>
+    </div>
+
+    <div class="row">
+      <div><label for="soc">Batterie au départ (%)</label><input type="number" id="soc" min="5" max="100" value="90"></div>
+      <div><label for="passengers">Personnes à bord</label><input type="number" id="passengers" min="1" max="7" value="1"></div>
+    </div>
+    <div class="row">
+      <div><label for="luggage">Bagages (kg)</label><input type="number" id="luggage" min="0" max="500" value="20"></div>
+      <div><label for="vmax">Vitesse max autoroute</label><select id="vmax"><option>110</option><option>120</option><option>125</option><option selected>130</option></select></div>
+    </div>
+    <button class="btn primary" id="go">Calculer les itinéraires</button>
+    <div id="progress"></div>
+  </section>
+
+  <section class="tab" id="tab-res">
+    <div id="results"><p class="hint">Lancez un calcul dans l'onglet Trajet.</p></div>
+  </section>
+
+  <section class="tab" id="tab-profile">
+    <p class="hint" style="margin-top:0">L'application compare votre consommation réelle (compteur kilométrique et énergie consommée, lus via Teslemetry) à la référence du Model Y Propulsion Grande Autonomie à la même température, puis ajuste ses prévisions.</p>
+    <div class="big" id="pfBig">—</div>
+    <div id="pfText" class="hint"></div>
+    <label class="chk"><input type="checkbox" id="applyPf" checked> Appliquer mon profil aux calculs</label>
+    <div class="inline" style="gap:8px;margin-top:6px"><button class="btn small" id="syncCar">Relever la voiture maintenant</button><label class="chk" style="margin:0"><input type="checkbox" id="autoSync" checked> toutes les 10 min</label></div>
+    <h2>Ajouter un trajet relevé sur l'écran de la voiture</h2>
+    <div class="row3">
+      <div><label for="mKm">Distance (km)</label><input type="number" id="mKm" min="1"></div>
+      <div><label for="mWh">Moyenne (Wh/km)</label><input type="number" id="mWh" min="50" max="400"></div>
+      <div><label for="mT">Temp. (°C)</label><input type="number" id="mT" value="10"></div>
+    </div>
+    <button class="btn small" id="mAdd" style="margin-top:8px">Ajouter</button>
+    <h2>Mesures retenues</h2>
+    <div id="pfTable"></div>
+    <details><summary>Vérification du modèle de base</summary><div id="verif"></div></details>
+    <details><summary>Exporter / importer mon profil</summary>
+      <p class="hint">Copiez ce texte pour garder une sauvegarde, ou collez une sauvegarde puis cliquez sur Importer.</p>
+      <textarea id="pfJson" style="width:100%;height:110px;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:8px;font:12px monospace"></textarea>
+      <div class="inline" style="gap:8px;margin-top:6px"><button class="btn small" id="pfCopy">Copier</button><button class="btn small" id="pfImport">Importer</button><button class="btn small" id="pfReset">Tout effacer</button></div>
+    </details>
+  </section>
+
+  <section class="tab" id="tab-settings">
+    <h2 style="margin-top:0">Connexion Teslemetry</h2>
+    <label for="tmToken">Jeton d'accès Teslemetry</label>
+    <input id="tmToken" type="password" autocomplete="off" placeholder="Collez votre jeton (teslemetry.com › Console › Access token)">
+    <label for="tmVin">Véhicule (VIN)</label>
+    <div class="inline"><select id="tmVin"><option value="">—</option></select><button class="btn small" id="tmTest">Connecter</button></div>
+    <p class="hint">Le jeton reste dans ce navigateur. Les lectures utilisent la télémétrie en cache (gratuite, ne réveille pas la voiture).</p>
+
+    <h2>Trafic prévu (recommandé)</h2>
+    <label for="ttKey">Clé API TomTom</label>
+    <input id="ttKey" type="password" autocomplete="off" placeholder="Clé gratuite sur developer.tomtom.com">
+    <p class="hint">Avec cette clé, les temps de trajet tiennent compte du trafic prévu à la date et l'heure choisies. Sans clé, un trafic type (heures de pointe) est estimé.</p>
+
+    <h2>Recharge</h2>
+    <div class="row">
+      <div><label for="minC">Arrivée mini à une borne (%)</label><input type="number" id="minC" value="10" min="3" max="40"></div>
+      <div><label for="minD">Arrivée mini à destination (%)</label><input type="number" id="minD" value="15" min="3" max="80"></div>
+    </div>
+    <div class="row">
+      <div><label for="maxC">Charge maxi en route (%)</label><input type="number" id="maxC" value="85" min="50" max="100"></div>
+      <div><label for="overhead">Temps fixe par arrêt (min)</label><input type="number" id="overhead" value="5" min="0" max="30"></div>
+    </div>
+    <label>Réseaux</label>
+    <label class="chk"><input type="checkbox" checked disabled> <span class="dot tier1"></span> Superchargeurs Tesla et Electra (prioritaires)</label>
+    <label class="chk"><input type="checkbox" id="useT2" checked> <span class="dot tier2"></span> Partenaires Electra : Ionity, Fastned, Atlante</label>
+    <label class="chk"><input type="checkbox" id="useT3"> <span class="dot tier3"></span> Autres bornes rapides (seulement si nécessaire)</label>
+    <div class="row">
+      <div><label for="pen2">Pénalité partenaires (min)</label><input type="number" id="pen2" value="12" min="0" max="60"></div>
+      <div><label for="pen3">Pénalité autres (min)</label><input type="number" id="pen3" value="45" min="0" max="180"></div>
+    </div>
+    <p class="hint">La pénalité est un temps fictif ajouté pour que le planificateur préfère Tesla et Electra, sauf si un partenaire fait gagner davantage de temps.</p>
+
+    <h2>Véhicule</h2>
+    <div class="row">
+      <div><label for="wheels">Jantes</label><select id="wheels"><option value="1">19" Gemini</option><option value="1.06">20" Induction</option></select></div>
+      <div><label for="tyres">Pneus</label><select id="tyres"><option value="1">Été / 4 saisons</option><option value="1.08">Hiver</option></select></div>
+    </div>
+    <label for="setpoint">Consigne de climatisation (°C)</label>
+    <input type="number" id="setpoint" value="21" min="16" max="28">
+  </section>
+</div>
+<div id="right">
+  <div id="map"></div>
+  <div id="chartWrap"><svg id="chart" role="img" aria-label="Profil d'altitude et niveau de batterie"></svg>
+    <div class="legend"><span><i style="width:14px;height:3px;background:var(--acc);display:inline-block"></i>Batterie (%)</span><span><i style="width:14px;height:8px;background:#3a4950;display:inline-block"></i>Altitude</span><span><i class="dot tier1" style="display:inline-block"></i>Arrêt recharge</span></div>
+  </div>
+</div>
+</main>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+/* Modèle de consommation et de recharge
+   Tesla Model Y Grande Autonomie Propulsion (Berlin, 2024, cellules LG M50, 75 kWh utiles).
+   Modèle physique (aéro + roulement + pente + auxiliaires/chauffage + pertes à froid)
+   calé sur les valeurs mesurées publiées par EV Database (fiche 2186). */
+(function (root) {
+  'use strict';
+
+  const CAR = {
+    name: 'Model Y Grande Autonomie Propulsion (2024)',
+    usableKWh: 75.0,
+    massKg: 1959,          // à vide, UE
+    cd: 0.23,
+    frontalM2: 2.66,
+    crr: 0.0097,           // pneus été, route sèche, 15 °C
+    etaDrive: 0.87,        // batterie -> roue
+    etaRegen: 0.68,        // roue -> batterie
+    auxKW: 0.5,            // électronique, écrans, pompes
+    maxDcKW: 250,
+  };
+
+  // Valeurs de référence EV Database (Wh/km) utilisées pour vérifier le modèle.
+  // Froid = -10 °C avec chauffage, doux = 23 °C sans clim.
+  // Autoroute = 110 km/h constant, ville = cycle urbain (~30 km/h avec arrêts).
+  const REFERENCE = [
+    { label: 'Autoroute, doux (23 °C)', kind: 'highway', temp: 23, whkm: 176 },
+    { label: 'Autoroute, froid (-10 °C)', kind: 'highway', temp: -10, whkm: 231 },
+    { label: 'Ville, doux (23 °C)', kind: 'city', temp: 23, whkm: 113 },
+    { label: 'Ville, froid (-10 °C)', kind: 'city', temp: -10, whkm: 172 },
+    { label: 'Mixte, doux (23 °C)', kind: 'mixed', temp: 23, whkm: 143 },
+    { label: 'Mixte, froid (-10 °C)', kind: 'mixed', temp: -10, whkm: 197 },
+  ];
+
+  // Courbe de puissance de charge DC (kW batterie) en fonction du SoC (%),
+  // ajustée pour retrouver 10 -> 80 % en ~27 min (EV Database).
+  const CHARGE_CURVE = [
+    [0, 165], [5, 185], [10, 190], [20, 185], [30, 165], [40, 142], [50, 120],
+    [60, 98], [70, 80], [80, 60], [85, 48], [90, 36], [95, 22], [100, 8],
+  ];
+
+  const G = 9.81;
+
+  function interp(table, x) {
+    if (x <= table[0][0]) return table[0][1];
+    for (let i = 1; i < table.length; i++) {
+      if (x <= table[i][0]) {
+        const [x0, y0] = table[i - 1], [x1, y1] = table[i];
+        return y0 + (y1 - y0) * (x - x0) / (x1 - x0);
+      }
+    }
+    return table[table.length - 1][1];
+  }
+
+  function airDensity(tempC, altM) {
+    const p = 101325 * Math.pow(1 - 2.25577e-5 * Math.max(0, altM || 0), 5.25588);
+    return p / (287.05 * (tempC + 273.15));
+  }
+
+  // Puissance chauffage / clim (kW) avec pompe à chaleur, consigne ~21 °C.
+  function hvacKW(tempC, setpoint) {
+    const sp = setpoint == null ? 21 : setpoint;
+    const lo = sp - 3, hi = sp + 3;
+    if (tempC < lo) return Math.min(3.6, 0.2 + (lo - tempC) * 0.07);
+    if (tempC > hi) return Math.min(2.5, 0.3 + (tempC - hi) * 0.12);
+    return 0.2;
+  }
+
+  // Facteur de pertes batterie/moteur à froid (sur la traction).
+  function coldFactor(tempC) {
+    return 1 + Math.max(0, 10 - tempC) * 0.004;
+  }
+
+  /* Énergie batterie (kWh) pour un segment.
+     seg: { distM, speedKmh, grade (m/m), tempC, altM, headwindMs, rainMmH, stopsPerKm? }
+     opts: { extraMassKg, wheelFactor, setpoint, personalFactor } */
+  function segmentEnergy(seg, opts) {
+    opts = opts || {};
+    const m = CAR.massKg + (opts.extraMassKg || 0);
+    const v = Math.max(1, seg.speedKmh) / 3.6;
+    const t = seg.distM / v; // s
+    const T = seg.tempC == null ? 15 : seg.tempC;
+    const rho = airDensity(T, seg.altM);
+    const vAir = v + (seg.headwindMs || 0);
+    const rain = Math.min(1, (seg.rainMmH || 0) / 4);
+    const crr = CAR.crr * (opts.wheelFactor || 1) *
+      (1 + Math.max(0, 15 - T) * 0.006) * (1 + 0.25 * rain);
+    const grade = Math.max(-0.15, Math.min(0.15, seg.grade || 0));
+    const cos = 1 / Math.sqrt(1 + grade * grade), sin = grade * cos;
+    const fAero = 0.5 * rho * CAR.cd * CAR.frontalM2 * vAir * Math.abs(vAir);
+    const fRoll = m * G * crr * cos;
+    const fGrade = m * G * sin;
+    const pWheel = (fAero + fRoll + fGrade) * v; // W
+    let pBatt = pWheel >= 0 ? pWheel / CAR.etaDrive * coldFactor(T) : pWheel * CAR.etaRegen;
+    // Accélérations répétées (ville, bouchons) : énergie cinétique perdue à chaque arrêt.
+    const stops = seg.stopsPerKm != null ? seg.stopsPerKm : stopsPerKm(seg.speedKmh);
+    const ke = 0.5 * m * Math.pow(Math.min(v, 50 / 3.6) * 1.05, 2); // J
+    const eStops = stops * (seg.distM / 1000) * ke * (1 / CAR.etaDrive - CAR.etaRegen);
+    // Les pertes thermiques de l'habitacle augmentent avec la vitesse (convection).
+    const hv = hvacKW(T, opts.setpoint) * (0.7 + 0.3 * Math.min(1.2, seg.speedKmh / 110));
+    const eAux = (CAR.auxKW + hv) * 1000 * t;
+    let joules = pBatt * t + eStops + eAux;
+    if (joules > 0) joules *= (opts.personalFactor || 1);
+    return { kWh: joules / 3.6e6, seconds: t };
+  }
+
+  function stopsPerKm(speedKmh) {
+    return Math.max(0, Math.min(2.5, (65 - speedKmh) / 15));
+  }
+
+  // Consommation à vitesse constante sur le plat (Wh/km)
+  function steadyWhKm(speedKmh, tempC, opts) {
+    const r = segmentEnergy({ distM: 10000, speedKmh, tempC, grade: 0, stopsPerKm: 0 }, opts);
+    return r.kWh * 1000 / 10;
+  }
+
+  // Cycles de référence pour la vérification
+  function cycleWhKm(kind, tempC, opts) {
+    if (kind === 'highway') return steadyWhKm(110, tempC, opts);
+    if (kind === 'city') {
+      const r = segmentEnergy({ distM: 10000, speedKmh: 30, tempC, grade: 0 }, opts);
+      return r.kWh * 100;
+    }
+    // mixte : 30 % ville, 35 % route à 80 km/h, 35 % autoroute
+    const c = cycleWhKm('city', tempC, opts);
+    const r = segmentEnergy({ distM: 10000, speedKmh: 80, tempC, grade: 0, stopsPerKm: 0.1 }, opts).kWh * 100;
+    const h = cycleWhKm('highway', tempC, opts);
+    return 0.3 * c + 0.35 * r + 0.35 * h;
+  }
+
+  function verification(opts) {
+    return REFERENCE.map(ref => {
+      const model = cycleWhKm(ref.kind, ref.temp, opts);
+      return Object.assign({}, ref, { model, errPct: (model - ref.whkm) / ref.whkm * 100 });
+    });
+  }
+
+  // Référence « mixte » interpolée en température (pour l'apprentissage).
+  function referenceMixedWhKm(tempC) {
+    const cold = 197, mild = 143;
+    const t = Math.max(-15, Math.min(30, tempC == null ? 15 : tempC));
+    if (t >= 23) return mild + (t - 23) * 1.2; // clim
+    return mild + (23 - t) * (cold - mild) / 33;
+  }
+
+  // Temps de charge (min) entre deux SoC (%) avec une borne de puissance max donnée.
+  function chargeMinutes(fromPct, toPct, stationKW, opts) {
+    if (toPct <= fromPct) return 0;
+    opts = opts || {};
+    const cap = Math.min(stationKW || CAR.maxDcKW, CAR.maxDcKW);
+    const coldDerate = opts.coldBattery ? 0.65 : 1;
+    let min = 0;
+    const step = 0.5;
+    for (let s = fromPct; s < toPct; s += step) {
+      const ds = Math.min(step, toPct - s);
+      const p = Math.min(interp(CHARGE_CURVE, s + ds / 2) * coldDerate, cap * 0.96);
+      min += (ds / 100 * CAR.usableKWh) / p * 60;
+    }
+    return min;
+  }
+
+  /* Planification des arrêts.
+     legEnergy(i, j): kWh entre positions (en m) le long du tracé.
+     chargers: [{ id, d (m le long du tracé), offsetM, powerKW, tier (1|2|3) }]
+     p: { startSoc, minArriveCharger, minArriveDest, maxCharge, stopOverheadMin,
+          tierPenaltyMin: {1:0,2:12,3:45}, allowTier3, totalM, detourKmh } */
+  function planCharging(cum, chargers, p) {
+    const cap = CAR.usableKWh;
+    const pct = kwh => kwh / cap * 100;
+    const E = d => energyAt(cum, d);
+    const detour = c => {
+      const km = 2 * (c.offsetM || 0) * 1.3 / 1000;
+      return { km, kWh: km * 0.17, min: km / (p.detourKmh || 45) * 60 };
+    };
+    const nodes = [{ kind: 'start', d: 0 }]
+      .concat(chargers.filter(c => c.tier < 3 || p.allowTier3).slice().sort((a, b) => a.d - b.d)
+        .map(c => Object.assign({ kind: 'charger' }, c)))
+      .concat([{ kind: 'end', d: p.totalM }]);
+    const n = nodes.length;
+    // best[i] = { cost, arr (SoC à l'arrivée), prev, depart }
+    const best = new Array(n).fill(null);
+    best[0] = { cost: 0, arr: p.startSoc, prev: -1 };
+    for (let i = 0; i < n - 1; i++) {
+      const bi = best[i];
+      if (!bi) continue;
+      const ni = nodes[i];
+      const dI = ni.kind === 'charger' ? detour(ni) : { kWh: 0, min: 0 };
+      for (let j = i + 1; j < n; j++) {
+        const nj = nodes[j];
+        const dJ = nj.kind === 'charger' ? detour(nj) : { kWh: 0, min: 0 };
+        // énergie: moitié du détour en sortie de i, moitié en entrée de j
+        const need = pct(E(nj.d) - E(ni.d) + dI.kWh / 2 + dJ.kWh / 2);
+        const minArr = nj.kind === 'end' ? p.minArriveDest : p.minArriveCharger;
+        let depart, cost = bi.cost, chargeMin = 0;
+        if (ni.kind === 'start') {
+          depart = bi.arr;
+          if (depart - need < minArr) continue;
+        } else {
+          depart = Math.max(bi.arr, minArr + need);
+          if (depart > p.maxCharge + 1e-9) {
+            if (bi.arr - need < minArr) continue; // impossible
+            depart = bi.arr;
+          }
+          chargeMin = chargeMinutes(bi.arr, depart, ni.powerKW, p);
+          cost += chargeMin + p.stopOverheadMin + dI.min + (p.tierPenaltyMin[ni.tier] || 0);
+        }
+        const arr = depart - need;
+        if (arr > 100 || need > 100) continue;
+        // On préfère le moindre coût ; à coût égal, plus de batterie à l'arrivée.
+        const cand = { cost, arr, prev: i, depart, chargeMin };
+        const bj = best[j];
+        if (!bj || cand.cost < bj.cost - 1e-6 || (Math.abs(cand.cost - bj.cost) < 1e-6 && cand.arr > bj.arr)) {
+          best[j] = cand;
+        }
+      }
+    }
+    if (!best[n - 1]) return null;
+    // Reconstruction
+    const path = [];
+    for (let k = n - 1; k >= 0; k = best[k].prev) path.unshift(k);
+    const stops = [];
+    for (let a = 1; a < path.length - 1; a++) {
+      const k = path[a], next = path[a + 1];
+      const node = nodes[k];
+      stops.push({
+        charger: node,
+        arriveSoc: best[k].arr,
+        departSoc: best[next].depart,
+        chargeMin: best[next].chargeMin,
+        detour: detour(node),
+      });
+    }
+    return {
+      stops,
+      arriveSoc: best[n - 1].arr,
+      costMin: best[n - 1].cost,
+    };
+  }
+
+  /* Arrêts imposés par l'utilisateur : on charge juste ce qu'il faut pour
+     atteindre l'arrêt suivant (ou la destination) avec la réserve, plafonné à maxCharge. */
+  function planFixed(cum, chosen, p) {
+    const cap = CAR.usableKWh;
+    const pct = kwh => kwh / cap * 100;
+    const E = d => energyAt(cum, d);
+    const det = c => { const km = 2 * (c.offsetM || 0) * 1.3 / 1000; return { km, kWh: km * 0.17, min: km / (p.detourKmh || 45) * 60 }; };
+    const seq = chosen.slice().sort((a, b) => a.d - b.d);
+    const pts = [{ d: 0, kWh: 0 }].concat(seq.map(c => ({ d: c.d, kWh: det(c).kWh, c }))).concat([{ d: p.totalM, kWh: 0 }]);
+    const need = i => pct(E(pts[i + 1].d) - E(pts[i].d) + pts[i].kWh / 2 + pts[i + 1].kWh / 2);
+    let soc = p.startSoc - need(0), cost = 0;
+    const stops = [], warnings = [];
+    if (soc < p.minArriveCharger && seq.length) warnings.push(0);
+    for (let i = 1; i < pts.length - 1; i++) {
+      const c = pts[i].c, n = need(i);
+      const minNext = i + 1 === pts.length - 1 ? p.minArriveDest : p.minArriveCharger;
+      const depart = Math.max(soc, Math.min(p.maxCharge, minNext + n));
+      const chargeMin = chargeMinutes(soc, depart, c.powerKW, p);
+      const d = det(c);
+      stops.push({ charger: c, arriveSoc: soc, departSoc: depart, chargeMin, detour: d, low: soc < p.minArriveCharger });
+      cost += chargeMin + p.stopOverheadMin + d.min;
+      soc = depart - n;
+      if (soc < minNext) warnings.push(i);
+    }
+    return { stops, arriveSoc: soc, costMin: cost, manual: true, feasible: stops.every(s => s.arriveSoc > 0) && soc > 0, warnings };
+  }
+
+  // cum: [{ d, e }] croissant en d -> énergie cumulée (kWh) à une position
+  function energyAt(cum, d) {
+    if (d <= cum[0].d) return cum[0].e;
+    let lo = 0, hi = cum.length - 1;
+    if (d >= cum[hi].d) return cum[hi].e;
+    while (hi - lo > 1) {
+      const mid = (lo + hi) >> 1;
+      if (cum[mid].d <= d) lo = mid; else hi = mid;
+    }
+    const a = cum[lo], b = cum[hi];
+    return a.e + (b.e - a.e) * (d - a.d) / (b.d - a.d || 1);
+  }
+
+  const api = {
+    CAR, REFERENCE, CHARGE_CURVE, segmentEnergy, steadyWhKm, cycleWhKm, verification,
+    referenceMixedWhKm, chargeMinutes, planCharging, planFixed, energyAt, hvacKW, airDensity, interp,
+  };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else root.EVModel = api;
+})(typeof self !== 'undefined' ? self : this);
+
+</script>
+<script>
+{
+'use strict';
+const M = window.EVModel;
+const $ = id => document.getElementById(id);
+const LS = {
+  get(k, d) { try { const v = localStorage.getItem('mytp.' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem('mytp.' + k, JSON.stringify(v)); } catch (e) { /* stockage indisponible */ } },
+};
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const R = 6371000;
+const rad = x => x * Math.PI / 180;
+function hav(a, b) {
+  const dLat = rad(b.lat - a.lat), dLon = rad(b.lon - a.lon);
+  const s = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(dLon / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(s));
+}
+function bearing(a, b) {
+  const y = Math.sin(rad(b.lon - a.lon)) * Math.cos(rad(b.lat));
+  const x = Math.cos(rad(a.lat)) * Math.sin(rad(b.lat)) - Math.sin(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.cos(rad(b.lon - a.lon));
+  return (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
+}
+const pad = n => String(n).padStart(2, '0');
+const fmtTime = ms => { const d = new Date(ms); return pad(d.getHours()) + 'h' + pad(d.getMinutes()); };
+const fmtDur = min => { min = Math.round(min); const h = Math.floor(min / 60), m = min % 60; return h ? h + ' h ' + pad(m) : m + ' min'; };
+const fmtDay = ms => new Date(ms).toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' });
+const localDate = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+const utcDate = ms => new Date(ms).toISOString().slice(0, 10);
+async function fetchJSON(url, opts, label) {
+  let r;
+  try { r = await fetch(url, opts); } catch (e) { throw new Error((label || 'Service') + ' injoignable (réseau ou blocage CORS)'); }
+  if (!r.ok) {
+    let t = ''; try { t = (await r.text()).slice(0, 200); } catch (e) { }
+    throw new Error((label || 'Service') + ' : erreur ' + r.status + (t ? ' – ' + t : ''));
+  }
+  return r.json();
+}
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+/* ---------- Réglages ---------- */
+const FIELDS = ['soc', 'passengers', 'luggage', 'vmax', 'tmToken', 'ttKey', 'minC', 'minD', 'maxC', 'overhead', 'useT2', 'useT3', 'pen2', 'pen3', 'wheels', 'tyres', 'setpoint', 'applyPf', 'autoSync'];
+function loadSettings() {
+  const s = LS.get('settings', {});
+  for (const f of FIELDS) {
+    const el = $(f); if (!el || !(f in s)) continue;
+    if (el.type === 'checkbox') el.checked = !!s[f]; else el.value = s[f];
+  }
+  if (s.vin) { const o = document.createElement('option'); o.value = s.vin; o.textContent = s.vin; $('tmVin').appendChild(o); $('tmVin').value = s.vin; }
+  if (s.from) setPlace('from', s.from);
+  if (s.to) setPlace('to', s.to);
+  timeMode = s.timeMode || 'depart';
+  document.querySelectorAll('#timeMode button').forEach(b => b.classList.toggle('on', b.dataset.v === timeMode));
+}
+function saveSettings() {
+  const s = LS.get('settings', {});
+  for (const f of FIELDS) { const el = $(f); if (el) s[f] = el.type === 'checkbox' ? el.checked : el.value; }
+  s.vin = $('tmVin').value; s.from = places.from; s.to = places.to; s.timeMode = timeMode;
+  LS.set('settings', s);
+}
+const num = (id, d) => { const v = parseFloat($(id).value); return isFinite(v) ? v : d; };
+
+/* ---------- Carte ---------- */
+const map = L.map('map', { zoomControl: true }).setView([46.6, 2.4], 6);
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  maxZoom: 19, attribution: '© contributeurs OpenStreetMap',
+}).addTo(map);
+const layers = { routes: L.layerGroup().addTo(map), chargers: L.layerGroup().addTo(map), pins: L.layerGroup().addTo(map), car: L.layerGroup().addTo(map) };
+const places = { from: null, to: null };
+function pinIcon(color, letter) {
+  return L.divIcon({ className: '', iconSize: [26, 26], iconAnchor: [13, 13],
+    html: `<div style="width:26px;height:26px;border-radius:50%;background:${color};border:2px solid #fff;color:#fff;font:700 13px Inter,sans-serif;display:grid;place-items:center;box-shadow:0 1px 4px #0008">${letter}</div>` });
+}
+function setPlace(which, p) {
+  places[which] = p;
+  $(which).value = p ? p.label : '';
+  drawPins();
+}
+function drawPins() {
+  layers.pins.clearLayers();
+  if (places.from) L.marker([places.from.lat, places.from.lon], { icon: pinIcon('#3d9bff', 'A') }).addTo(layers.pins);
+  if (places.to) L.marker([places.to.lat, places.to.lon], { icon: pinIcon('#46c28e', 'B') }).addTo(layers.pins);
+  const pts = [places.from, places.to].filter(Boolean);
+  if (pts.length === 2 && !currentPlan) map.fitBounds(pts.map(p => [p.lat, p.lon]), { padding: [40, 40] });
+  else if (pts.length === 1 && !currentPlan) map.setView([pts[0].lat, pts[0].lon], 10);
+}
+map.on('contextmenu', async e => {
+  const ll = e.latlng;
+  const label = await reverseGeocode(ll.lat, ll.lng);
+  const box = document.createElement('div');
+  box.innerHTML = '<div style="margin-bottom:6px"></div><button class="btn small" data-w="from">Départ ici</button> <button class="btn small" data-w="to">Arrivée ici</button>';
+  box.firstChild.textContent = label;
+  const pop = L.popup().setLatLng(ll).setContent(box).openOn(map);
+  box.querySelectorAll('button').forEach(b => b.onclick = () => { setPlace(b.dataset.w, { lat: ll.lat, lon: ll.lng, label }); map.closePopup(pop); saveSettings(); });
+});
+
+/* ---------- Géocodage (Photon / OpenStreetMap) ---------- */
+function photonLabel(f) {
+  const p = f.properties;
+  const parts = [p.name, p.housenumber && p.street ? p.housenumber + ' ' + p.street : p.street, p.postcode, p.city || p.town || p.village, p.country !== 'France' ? p.country : null];
+  return [...new Set(parts.filter(Boolean))].join(', ');
+}
+async function geocode(q) {
+  const c = map.getCenter();
+  const j = await fetchJSON(`https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&lang=fr&limit=6&lat=${c.lat}&lon=${c.lng}`, null, 'Recherche d’adresse');
+  return j.features.map(f => ({ lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0], label: photonLabel(f) }));
+}
+async function reverseGeocode(lat, lon) {
+  try {
+    const j = await fetchJSON(`https://photon.komoot.io/reverse?lat=${lat}&lon=${lon}&lang=fr`, null);
+    if (j.features && j.features[0]) return photonLabel(j.features[0]);
+  } catch (e) { }
+  return lat.toFixed(5) + ', ' + lon.toFixed(5);
+}
+function setupAutocomplete(which) {
+  const input = $(which), ul = input.parentElement.querySelector('ul');
+  let timer = null, items = [], sel = -1;
+  const close = () => { ul.hidden = true; sel = -1; };
+  const choose = i => { if (items[i]) { setPlace(which, items[i]); saveSettings(); } close(); };
+  input.addEventListener('input', () => {
+    places[which] = null;
+    clearTimeout(timer);
+    const q = input.value.trim();
+    if (q.length < 3) { close(); return; }
+    timer = setTimeout(async () => {
+      try { items = await geocode(q); } catch (e) { items = []; }
+      ul.innerHTML = items.map((it, i) => `<li data-i="${i}">${esc(it.label)}</li>`).join('');
+      ul.hidden = !items.length;
+    }, 300);
+  });
+  input.addEventListener('keydown', e => {
+    if (ul.hidden) return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault(); sel = (sel + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+      ul.querySelectorAll('li').forEach((li, i) => li.classList.toggle('sel', i === sel));
+    } else if (e.key === 'Enter') { e.preventDefault(); choose(sel < 0 ? 0 : sel); }
+    else if (e.key === 'Escape') close();
+  });
+  ul.addEventListener('mousedown', e => { const li = e.target.closest('li'); if (li) { e.preventDefault(); choose(+li.dataset.i); } });
+  input.addEventListener('blur', () => setTimeout(close, 150));
+}
+
+/* ---------- Teslemetry ---------- */
+const TM = 'https://api.teslemetry.com';
+function tmHeaders() { return { Authorization: 'Bearer ' + $('tmToken').value.trim() }; }
+async function tmGet(path) { return fetchJSON(TM + path, { headers: tmHeaders() }, 'Teslemetry'); }
+async function tmPost(path, body) {
+  return fetchJSON(TM + path, { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, tmHeaders()), body: JSON.stringify(body || {}) }, 'Teslemetry');
+}
+const MI = 1.609344;
+let carData = null;
+async function readCar() {
+  const vin = $('tmVin').value;
+  if (!$('tmToken').value.trim() || !vin) return null;
+  const fields = ['Soc', 'BatteryLevel', 'EnergyRemaining', 'Odometer', 'LifetimeEnergyUsed', 'OutsideTemp', 'Location', 'EstBatteryRange', 'Gear'];
+  const j = await tmGet(`/api/1/vehicles/${encodeURIComponent(vin)}/telemetry?fields=${encodeURIComponent(fields.join(';'))}`);
+  const d = (j.response && (j.response.data || j.response)) || j.data || {};
+  const val = k => (d[k] && typeof d[k] === 'object' && 'value' in d[k]) ? d[k].value : d[k];
+  const unit = k => d[k] && d[k].unit;
+  const conv = (k, v) => (v != null && unit(k) === 'mi') ? v * MI : v;
+  carData = {
+    t: Date.now(),
+    soc: val('Soc') != null ? val('Soc') : val('BatteryLevel'),
+    energy: val('EnergyRemaining'),
+    odoKm: conv('Odometer', val('Odometer')),
+    lifeKWh: val('LifetimeEnergyUsed'),
+    tempC: val('OutsideTemp'),
+    loc: val('Location'),
+    rangeKm: conv('EstBatteryRange', val('EstBatteryRange')),
+    state: j.response && j.response.state ? j.response.state.value : null,
+  };
+  const parts = [];
+  if (carData.soc != null) parts.push(Math.round(carData.soc) + ' %');
+  if (carData.rangeKm != null) parts.push(Math.round(carData.rangeKm) + ' km');
+  if (carData.tempC != null) parts.push(Math.round(carData.tempC) + ' °C');
+  $('carStatus').textContent = 'Voiture : ' + (parts.join(' · ') || 'connectée');
+  layers.car.clearLayers();
+  if (carData.loc && carData.loc.latitude) {
+    L.circleMarker([carData.loc.latitude, carData.loc.longitude], { radius: 7, color: '#fff', weight: 2, fillColor: '#ff5a4f', fillOpacity: 1 })
+      .bindTooltip('Ma Model Y').addTo(layers.car);
+  }
+  recordSnapshot(carData);
+  return carData;
+}
+async function connectCar() {
+  saveSettings();
+  $('carStatus').textContent = 'Connexion…';
+  try {
+    const j = await tmGet('/api/1/products');
+    const cars = (j.response || []).filter(p => p.vin);
+    const sel = $('tmVin'), cur = sel.value;
+    sel.innerHTML = cars.map(c => `<option value="${esc(c.vin)}">${esc(c.display_name || c.vin)}</option>`).join('');
+    if (cars.some(c => c.vin === cur)) sel.value = cur;
+    saveSettings();
+    const c = await readCar();
+    if (c && c.soc != null) $('soc').value = Math.round(c.soc);
+    renderProfile();
+  } catch (e) {
+    $('carStatus').textContent = 'Échec connexion voiture';
+    alertBox(e.message);
+  }
+}
+function alertBox(msg) {
+  const p = $('progress');
+  const d = document.createElement('div'); d.className = 'err'; d.textContent = msg; p.appendChild(d);
+}
+
+/* ---------- Apprentissage du profil de conduite ---------- */
+function recordSnapshot(c) {
+  if (c.odoKm == null || c.lifeKWh == null) return;
+  const snaps = LS.get('snaps', []);
+  const last = snaps[snaps.length - 1];
+  if (last && Math.abs(last.odoKm - c.odoKm) < 0.05 && Math.abs(last.lifeKWh - c.lifeKWh) < 0.01) {
+    if (c.tempC != null) last.tempC = c.tempC;
+    LS.set('snaps', snaps); return;
+  }
+  snaps.push({ t: c.t, odoKm: c.odoKm, lifeKWh: c.lifeKWh, tempC: c.tempC });
+  while (snaps.length > 400) snaps.shift();
+  LS.set('snaps', snaps);
+}
+function learningSamples() {
+  const snaps = LS.get('snaps', []), out = [];
+  for (let i = 1; i < snaps.length; i++) {
+    const a = snaps[i - 1], b = snaps[i];
+    const km = b.odoKm - a.odoKm, kwh = b.lifeKWh - a.lifeKWh;
+    if (km < 3 || km > 3000 || kwh <= 0) continue;
+    const hours = (b.t - a.t) / 3.6e6;
+    if (hours > 14 && km < 25) continue; // longue immobilisation : consommation à l'arrêt trop présente
+    const temp = a.tempC != null && b.tempC != null ? (a.tempC + b.tempC) / 2 : (b.tempC != null ? b.tempC : a.tempC);
+    const whkm = kwh * 1000 / km;
+    out.push({ source: 'voiture', t: b.t, km, whkm, temp, ratio: whkm / M.referenceMixedWhKm(temp) });
+  }
+  for (const m of LS.get('manual', [])) out.push(Object.assign({ source: 'manuel', ratio: m.whkm / M.referenceMixedWhKm(m.temp) }, m));
+  return out.filter(s => s.ratio > 0.55 && s.ratio < 1.8).sort((a, b) => b.t - a.t);
+}
+const PRIOR_KM = 300;
+function personalFactor() {
+  const s = learningSamples();
+  let w = PRIOR_KM, sum = PRIOR_KM;
+  for (const x of s) { w += x.km; sum += x.km * x.ratio; }
+  return { factor: sum / w, km: w - PRIOR_KM, n: s.length, samples: s };
+}
+function renderProfile() {
+  const p = personalFactor();
+  const pct = Math.round((p.factor - 1) * 100);
+  $('pfBig').textContent = p.n ? (pct >= 0 ? '+' : '') + pct + ' %' : 'Profil de référence';
+  $('pfText').textContent = p.n
+    ? `Votre consommation est ${pct >= 0 ? 'supérieure' : 'inférieure'} de ${Math.abs(pct)} % à la référence, sur ${Math.round(p.km)} km mesurés (${p.n} mesures). Le poids de vos mesures grandit avec les kilomètres.`
+    : 'Aucune mesure pour l’instant. Les relevés de la voiture (compteur + énergie consommée) s’accumulent à chaque ouverture de la page et toutes les 10 minutes tant qu’elle reste ouverte. Vous pouvez aussi saisir un trajet affiché sur l’écran de la voiture.';
+  const rows = p.samples.slice(0, 40).map(s => `<tr><td>${esc(new Date(s.t).toLocaleDateString('fr-FR'))}</td><td>${esc(s.source)}</td><td class="n">${s.km.toFixed(0)}</td><td class="n">${s.whkm.toFixed(0)}</td><td class="n">${s.temp != null ? s.temp.toFixed(0) : '—'}</td><td class="n">${((s.ratio - 1) * 100).toFixed(0)} %</td></tr>`);
+  $('pfTable').innerHTML = rows.length ? `<table><thead><tr><th>Date</th><th>Source</th><th class="n">km</th><th class="n">Wh/km</th><th class="n">°C</th><th class="n">Écart</th></tr></thead><tbody>${rows.join('')}</tbody></table>` : '<p class="hint">—</p>';
+  $('pfJson').value = JSON.stringify({ snaps: LS.get('snaps', []), manual: LS.get('manual', []) });
+}
+function renderVerification() {
+  const v = M.verification({});
+  $('verif').innerHTML = `<p class="hint">Consommation calculée par le modèle physique (conducteur seul, plat, sans vent) comparée aux valeurs réelles mesurées publiées par EV Database pour ce modèle (fiche 2186 : 75 kWh utiles, 1 959 kg). Recharge 10 → 80 % calculée : ${M.chargeMinutes(10, 80, 250).toFixed(0)} min (référence 27 min).</p>
+  <table><thead><tr><th>Cycle</th><th class="n">Réf.</th><th class="n">Modèle</th><th class="n">Écart</th></tr></thead><tbody>${v.map(r => `<tr><td>${esc(r.label)}</td><td class="n">${r.whkm}</td><td class="n">${r.model.toFixed(0)}</td><td class="n">${r.errPct >= 0 ? '+' : ''}${r.errPct.toFixed(1)} %</td></tr>`).join('')}</tbody></table>`;
+}
+
+/* ---------- Itinéraires ---------- */
+function departIso(ms) {
+  const d = new Date(ms), off = -d.getTimezoneOffset();
+  return localDate(d) + 'T' + pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':00' + (off >= 0 ? '+' : '-') + pad(Math.floor(Math.abs(off) / 60)) + ':' + pad(Math.abs(off) % 60);
+}
+async function routesTomTom(a, b, departMs) {
+  const key = $('ttKey').value.trim();
+  const when = departMs > Date.now() + 60000 ? departIso(departMs) : 'now';
+  const url = `https://api.tomtom.com/routing/1/calculateRoute/${a.lat},${a.lon}:${b.lat},${b.lon}/json?key=${encodeURIComponent(key)}` +
+    `&traffic=true&departAt=${encodeURIComponent(when)}&maxAlternatives=2&routeType=fastest&travelMode=car&instructionsType=coded&sectionType=traffic&computeTravelTimeFor=all&language=fr-FR`;
+  const j = await fetchJSON(url, null, 'TomTom');
+  return j.routes.map((r, idx) => {
+    const pts = [];
+    r.legs.forEach(l => l.points.forEach(p => pts.push({ lat: p.latitude, lon: p.longitude })));
+    const n = pts.length, cumD = [0];
+    for (let i = 1; i < n; i++) cumD[i] = cumD[i - 1] + hav(pts[i - 1], pts[i]);
+    const scale = r.summary.lengthInMeters / (cumD[n - 1] || 1);
+    for (let i = 0; i < n; i++) cumD[i] *= scale;
+    // temps cumulé à partir des instructions (offset + temps cumulés)
+    const anchors = [{ d: 0, t: 0 }];
+    ((r.guidance && r.guidance.instructions) || []).forEach(ins => {
+      if (ins.routeOffsetInMeters != null && ins.travelTimeInSeconds != null) anchors.push({ d: ins.routeOffsetInMeters, t: ins.travelTimeInSeconds });
+    });
+    anchors.push({ d: r.summary.lengthInMeters, t: r.summary.travelTimeInSeconds });
+    anchors.sort((x, y) => x.d - y.d);
+    const clean = [anchors[0]];
+    for (const x of anchors) { const l = clean[clean.length - 1]; if (x.d > l.d + 50 && x.t > l.t) clean.push(x); }
+    const cumT = cumD.map(d => interpAnchor(clean, d));
+    const jams = (r.sections || []).filter(s => s.sectionType === 'TRAFFIC').map(s => ({ d0: cumD[s.startPointIndex], d1: cumD[s.endPointIndex], delayS: s.delayInSeconds || 0, kmh: s.effectiveSpeedInKmh, cat: s.simpleCategory }));
+    return {
+      name: idx === 0 ? 'Le plus rapide' : 'Alternative ' + idx, pts, cumD, cumT, jams,
+      lengthM: r.summary.lengthInMeters, timeS: r.summary.travelTimeInSeconds,
+      delayS: r.summary.trafficDelayInSeconds || 0, trafficSource: 'TomTom (trafic prévu)',
+    };
+  });
+}
+function interpAnchor(a, d) {
+  if (d <= a[0].d) return a[0].t;
+  for (let i = 1; i < a.length; i++) if (d <= a[i].d) return a[i - 1].t + (a[i].t - a[i - 1].t) * (d - a[i - 1].d) / (a[i].d - a[i - 1].d);
+  return a[a.length - 1].t;
+}
+// Trafic type sans clé TomTom (facteur sur le temps selon type de route, jour et heure)
+function trafficFactor(speedKmh, ms) {
+  const d = new Date(ms), h = d.getHours() + d.getMinutes() / 60, wd = d.getDay();
+  const weekday = wd >= 1 && wd <= 5;
+  const peak = weekday && ((h >= 7 && h < 9.5) || (h >= 16.5 && h < 19.5));
+  const fridayEve = wd === 5 && h >= 15 && h < 20;
+  const summerSat = wd === 6 && (d.getMonth() === 6 || d.getMonth() === 7) && h >= 8 && h < 18;
+  const night = h < 6 || h >= 22;
+  if (night) return 1;
+  if (speedKmh < 70) return peak ? 1.4 : 1.12;
+  if (speedKmh < 100) return peak ? 1.18 : 1.05;
+  return summerSat ? 1.2 : fridayEve ? 1.12 : peak ? 1.08 : 1.02;
+}
+async function routesOSRM(a, b, departMs) {
+  const url = `https://router.project-osrm.org/route/v1/driving/${a.lon},${a.lat};${b.lon},${b.lat}?overview=full&geometries=geojson&alternatives=2&annotations=distance,duration&steps=false`;
+  const j = await fetchJSON(url, null, 'Calcul d’itinéraire (OSRM)');
+  if (j.code !== 'Ok') throw new Error('Aucun itinéraire trouvé');
+  return j.routes.map((r, idx) => {
+    const pts = r.geometry.coordinates.map(c => ({ lat: c[1], lon: c[0] }));
+    const ann = r.legs[0].annotation;
+    const cumD = [0], cumT = [0];
+    let tFree = 0;
+    for (let i = 0; i < ann.distance.length; i++) {
+      const dist = ann.distance[i], dur = Math.max(0.1, ann.duration[i]);
+      const v = dist / dur * 3.6;
+      tFree += dur;
+      cumD.push(cumD[i] + dist);
+      cumT.push(cumT[i] + dur * trafficFactor(v, departMs + tFree * 1000));
+    }
+    while (cumD.length < pts.length) { cumD.push(cumD[cumD.length - 1]); cumT.push(cumT[cumT.length - 1]); }
+    const timeS = cumT[cumT.length - 1];
+    return {
+      name: idx === 0 ? 'Le plus rapide' : 'Alternative ' + idx, pts, cumD, cumT, jams: [],
+      lengthM: r.distance, timeS, delayS: timeS - r.duration, trafficSource: 'Trafic type estimé (sans clé TomTom)',
+    };
+  });
+}
+
+/* ---------- Échantillonnage, relief, météo ---------- */
+function resample(route) {
+  const total = route.cumD[route.cumD.length - 1];
+  const step = total < 150000 ? 400 : total < 400000 ? 700 : Math.max(1000, total / 1500);
+  const out = [];
+  let k = 0;
+  for (let d = 0; ; d += step) {
+    if (d > total) d = total;
+    while (k < route.cumD.length - 2 && route.cumD[k + 1] < d) k++;
+    const d0 = route.cumD[k], d1 = route.cumD[k + 1];
+    const f = d1 > d0 ? (d - d0) / (d1 - d0) : 0;
+    const p0 = route.pts[k], p1 = route.pts[k + 1] || p0;
+    out.push({ d, lat: p0.lat + (p1.lat - p0.lat) * f, lon: p0.lon + (p1.lon - p0.lon) * f, t: route.cumT[k] + (route.cumT[k + 1] - route.cumT[k]) * f });
+    if (d >= total) break;
+  }
+  return out;
+}
+async function addElevation(samples, progress) {
+  const chunks = [];
+  for (let i = 0; i < samples.length; i += 100) chunks.push(samples.slice(i, i + 100));
+  let done = 0;
+  const worker = async () => {
+    while (chunks.length) {
+      const c = chunks.shift();
+      const url = `https://api.open-meteo.com/v1/elevation?latitude=${c.map(s => s.lat.toFixed(5)).join(',')}&longitude=${c.map(s => s.lon.toFixed(5)).join(',')}`;
+      let j;
+      for (let attempt = 0; ; attempt++) {
+        try { j = await fetchJSON(url, null, 'Relief (Open-Meteo)'); break; }
+        catch (e) { if (attempt >= 2) throw e; await sleep(1500 * (attempt + 1)); }
+      }
+      c.forEach((s, i) => s.alt = j.elevation[i]);
+      progress(++done);
+    }
+  };
+  await Promise.all([worker(), worker(), worker()]);
+  // lissage (bruit du modèle numérique de terrain)
+  const raw = samples.map(s => s.alt || 0);
+  samples.forEach((s, i) => {
+    let sum = 0, n = 0;
+    for (let k = Math.max(0, i - 2); k <= Math.min(raw.length - 1, i + 2); k++) { sum += raw[k]; n++; }
+    s.alt = sum / n;
+  });
+}
+async function weatherFor(samples, departMs, extraHours) {
+  const total = samples[samples.length - 1].d;
+  const n = Math.min(40, Math.max(2, Math.ceil(total / 40000) + 1));
+  const locs = [];
+  for (let i = 0; i < n; i++) {
+    const d = total * i / (n - 1);
+    const s = samples.reduce((b, x) => Math.abs(x.d - d) < Math.abs(b.d - d) ? x : b, samples[0]);
+    locs.push({ d: s.d, lat: s.lat, lon: s.lon });
+  }
+  const endMs = departMs + (samples[samples.length - 1].t + (extraHours || 6) * 3600) * 1000;
+  const daysAhead = (endMs - Date.now()) / 864e5;
+  let base, start, end, source;
+  if (daysAhead <= 15.5 && departMs > Date.now() - 80 * 864e5) {
+    base = 'https://api.open-meteo.com/v1/forecast'; start = utcDate(departMs); end = utcDate(endMs); source = 'Prévisions Open-Meteo';
+  } else {
+    // au-delà de 16 jours : mêmes dates l'année précédente (archive)
+    const y = 365 * 864e5;
+    base = 'https://archive-api.open-meteo.com/v1/archive'; start = utcDate(departMs - y); end = utcDate(endMs - y); source = 'Climatologie (mêmes dates l’an dernier)';
+  }
+  const url = `${base}?latitude=${locs.map(l => l.lat.toFixed(3)).join(',')}&longitude=${locs.map(l => l.lon.toFixed(3)).join(',')}` +
+    `&hourly=temperature_2m,precipitation,wind_speed_10m,wind_direction_10m&wind_speed_unit=ms&timezone=GMT&start_date=${start}&end_date=${end}`;
+  const j = await fetchJSON(url, null, 'Météo (Open-Meteo)');
+  const arr = Array.isArray(j) ? j : [j];
+  const shift = source.startsWith('Clim') ? 365 * 864e5 : 0;
+  locs.forEach((l, i) => {
+    const h = arr[i].hourly;
+    l.byHour = new Map();
+    h.time.forEach((t, k) => l.byHour.set(Date.parse(t + ':00Z') + shift, { temp: h.temperature_2m[k], rain: h.precipitation[k], ws: h.wind_speed_10m[k], wd: h.wind_direction_10m[k] }));
+  });
+  return {
+    source,
+    at(d, ms) {
+      let best = locs[0];
+      for (const l of locs) if (Math.abs(l.d - d) < Math.abs(best.d - d)) best = l;
+      const hr = Math.floor(ms / 3.6e6) * 3.6e6;
+      return best.byHour.get(hr) || best.byHour.get(hr - 3.6e6) || [...best.byHour.values()].pop() || { temp: 15, rain: 0, ws: 0, wd: 0 };
+    },
+  };
+}
+
+/* ---------- Énergie le long du tracé ---------- */
+function computeEnergy(samples, wx, departMs, opts, delayBeforeD) {
+  const vmax = opts.vmax;
+  const cum = [{ d: 0, e: 0, t: 0 }];
+  let e = 0, t = 0, tempMin = 99, tempMax = -99, rainMax = 0, headSum = 0, distSum = 0;
+  for (let i = 1; i < samples.length; i++) {
+    const a = samples[i - 1], b = samples[i];
+    const dist = b.d - a.d;
+    if (dist <= 0) continue;
+    const dt = Math.max(1, b.t - a.t);
+    let v = dist / dt * 3.6;
+    if (v > vmax) v = vmax;
+    const segT = dist / (v / 3.6);
+    const clock = departMs + (t + delayBeforeD(a.d)) * 1000;
+    const w = wx ? wx.at(a.d, clock) : { temp: 15, rain: 0, ws: 0, wd: 0 };
+    const head = w.ws * 0.75 * Math.cos(rad(w.wd - bearing(a, b)));
+    const grade = (b.alt - a.alt) / dist;
+    const r = M.segmentEnergy({ distM: dist, speedKmh: v, grade, tempC: w.temp, altM: a.alt, headwindMs: head, rainMmH: w.rain }, opts);
+    e += r.kWh; t += segT;
+    tempMin = Math.min(tempMin, w.temp); tempMax = Math.max(tempMax, w.temp); rainMax = Math.max(rainMax, w.rain);
+    headSum += head * dist; distSum += dist;
+    cum.push({ d: b.d, e, t });
+  }
+  return { cum, kWh: e, driveS: t, tempMin, tempMax, rainMax, headAvg: headSum / (distSum || 1) };
+}
+
+/* ---------- Bornes (OpenStreetMap via Overpass) ---------- */
+const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter'];
+function classify(tags) {
+  const txt = ['operator', 'brand', 'network', 'name', 'operator:short', 'brand:wikidata'].map(k => tags[k] || '').join(' ').toLowerCase();
+  let net = null, tier = 3, defKW = 150;
+  if (/tesla/.test(txt) || txt.includes('q478214')) {
+    if (/destination/.test(txt)) return null;
+    net = 'Superchargeur Tesla'; tier = 1; defKW = 250;
+  } else if (/electra/.test(txt)) { net = 'Electra'; tier = 1; defKW = 300; }
+  else if (/ionity/.test(txt)) { net = 'Ionity'; tier = 2; defKW = 350; }
+  else if (/fastned/.test(txt)) { net = 'Fastned'; tier = 2; defKW = 300; }
+  else if (/atlante/.test(txt)) { net = 'Atlante'; tier = 2; defKW = 150; }
+  let kw = 0;
+  for (const k in tags) {
+    if (!/^socket:.*:output$|^charging_station:output$/.test(k)) continue;
+    for (const part of String(tags[k]).split(/[;,]/)) {
+      const m = part.match(/([\d.]+)\s*(kw|kva|w)?/i);
+      if (!m) continue;
+      let v = parseFloat(m[1]); const u = (m[2] || 'kw').toLowerCase();
+      if (u === 'w') v /= 1000;
+      if (v > kw) kw = v;
+    }
+  }
+  const hasDC = Object.keys(tags).some(k => /^socket:(type2_combo|ccs|tesla_supercharger|chademo)/.test(k));
+  if (kw && kw < 50) return null;
+  if (!kw) {
+    if (tier === 3 && !hasDC) return null;
+    kw = defKW;
+  }
+  if (tier === 3) { net = tags.operator || tags.network || tags.brand || 'Borne rapide'; if (kw < 100) return null; }
+  return { net, tier, kw };
+}
+async function chargersAlong(samples) {
+  const total = samples[samples.length - 1].d;
+  const step = Math.max(2500, total / 350);
+  const coords = [];
+  let next = 0;
+  for (const s of samples) if (s.d >= next) { coords.push(s.lat.toFixed(4), s.lon.toFixed(4)); next = s.d + step; }
+  const last = samples[samples.length - 1]; coords.push(last.lat.toFixed(4), last.lon.toFixed(4));
+  const q = `[out:json][timeout:120];nwr["amenity"="charging_station"](around:3000,${coords.join(',')});out center tags;`;
+  let j, lastErr;
+  for (const ep of OVERPASS) {
+    try { j = await fetchJSON(ep, { method: 'POST', body: 'data=' + encodeURIComponent(q), headers: { 'Content-Type': 'application/x-www-form-urlencoded' } }, 'Bornes (Overpass)'); break; }
+    catch (e) { lastErr = e; }
+  }
+  if (!j) throw lastErr;
+  const out = [];
+  for (const el of j.elements) {
+    const lat = el.lat != null ? el.lat : el.center && el.center.lat, lon = el.lon != null ? el.lon : el.center && el.center.lon;
+    if (lat == null) continue;
+    const c = classify(el.tags || {});
+    if (!c) continue;
+    out.push({ id: el.type + '/' + el.id, lat, lon, name: (el.tags && (el.tags.name || el.tags['addr:city'])) || c.net, net: c.net, tier: c.tier, powerKW: c.kw, stalls: el.tags && +el.tags.capacity || null });
+  }
+  // dédoublonnage (plusieurs points OSM pour une même station)
+  const uniq = [];
+  for (const c of out.sort((a, b) => a.tier - b.tier || b.powerKW - a.powerKW)) {
+    if (!uniq.some(u => u.net === c.net && hav(u, c) < 200)) uniq.push(c);
+  }
+  return uniq;
+}
+function placeChargers(chargers, samples) {
+  const res = [];
+  for (const c of chargers) {
+    let best = null, bd = Infinity;
+    for (let i = 0; i < samples.length; i += 1) {
+      const s = samples[i];
+      if (Math.abs(s.lat - c.lat) > 0.05 || Math.abs(s.lon - c.lon) > 0.07) continue;
+      const dd = hav(s, c);
+      if (dd < bd) { bd = dd; best = s; }
+    }
+    if (best && bd < 3000) res.push(Object.assign({}, c, { d: best.d, offsetM: bd }));
+  }
+  return res;
+}
+
+/* ---------- Planification complète ---------- */
+let timeMode = 'depart';
+let currentPlan = null;
+function readOptions() {
+  const pf = personalFactor();
+  return {
+    vmax: num('vmax', 130),
+    extraMassKg: num('passengers', 1) * 78 + num('luggage', 20),
+    wheelFactor: num('wheels', 1) * num('tyres', 1),
+    setpoint: num('setpoint', 21),
+    personalFactor: $('applyPf').checked ? pf.factor : 1,
+    pfInfo: pf,
+  };
+}
+function planParams(totalM, startSoc) {
+  return {
+    startSoc, totalM,
+    minArriveCharger: num('minC', 10), minArriveDest: num('minD', 15), maxCharge: num('maxC', 85),
+    stopOverheadMin: num('overhead', 5),
+    tierPenaltyMin: { 1: 0, 2: $('useT2').checked ? num('pen2', 12) : 1e6, 3: num('pen3', 45) },
+    allowTier3: false,
+  };
+}
+async function analyseRoute(route, departMs, opts, startSoc, step, wxCache) {
+  const samples = resample(route);
+  step('Relief : ' + route.name, 0);
+  try { await addElevation(samples, n => step('Relief : ' + route.name + ' (' + n + ' lots)', 0)); }
+  catch (e) { samples.forEach(s => s.alt = s.alt || 0); alertBox('Relief indisponible, tracé supposé plat. ' + e.message); }
+  step('Météo sur le tracé : ' + route.name, 0);
+  let wx = null;
+  try { wx = await weatherFor(samples, departMs, 8); } catch (e) { alertBox('Météo indisponible, 15 °C sans vent utilisés. ' + e.message); }
+  step('Bornes le long de : ' + route.name, 0);
+  let chargers = [];
+  try { chargers = placeChargers(await chargersAlong(samples), samples); }
+  catch (e) { alertBox('Bornes indisponibles : ' + e.message); }
+  const pp = planParams(samples[samples.length - 1].d, startSoc);
+  const an = { route, samples, wx, chargers, pp, departMs, opts, manualIds: null };
+  computePlan(an);
+  return an;
+}
+// Calcule (ou recalcule après modification) l'énergie et les arrêts d'un itinéraire.
+// Passe 1 sans temps de recharge, passe 2 avec les heures réelles (météo décalée).
+function computePlan(an) {
+  const { samples, wx, chargers, pp, departMs, opts } = an;
+  let delays = () => 0, energy, plan;
+  for (let pass = 0; pass < 2; pass++) {
+    energy = computeEnergy(samples, wx, departMs, opts, delays);
+    if (an.manualIds) {
+      const chosen = an.manualIds.map(id => chargers.find(c => c.id === id)).filter(Boolean);
+      plan = M.planFixed(energy.cum, chosen, pp);
+    } else {
+      plan = M.planCharging(energy.cum, chargers, pp);
+      if (!plan && $('useT3').checked) {
+        plan = M.planCharging(energy.cum, chargers, Object.assign({}, pp, { allowTier3: true }));
+        if (plan) plan.usedTier3 = true;
+      }
+    }
+    if (!plan) break;
+    const stopsAt = plan.stops.map(s => ({ d: s.charger.d, s: (s.chargeMin + pp.stopOverheadMin + s.detour.min) * 60 }));
+    delays = d => stopsAt.reduce((acc, x) => acc + (x.d <= d ? x.s : 0), 0);
+  }
+  an.energy = energy; an.plan = plan;
+  an.sum = summarise(an);
+}
+function summarise(a) {
+  const { energy, plan, pp, departMs, route } = a;
+  const driveMin = energy.driveS / 60;
+  const chargeMin = plan ? plan.stops.reduce((s, x) => s + x.chargeMin + pp.stopOverheadMin + x.detour.min, 0) : 0;
+  const totalMin = driveMin + chargeMin;
+  const timeAt = d => {
+    const tDrive = M.energyAt(energy.cum.map(c => ({ d: c.d, e: c.t })), d);
+    const before = plan ? plan.stops.filter(s => s.charger.d < d).reduce((s, x) => s + (x.chargeMin + pp.stopOverheadMin + x.detour.min) * 60, 0) : 0;
+    return departMs + (tDrive + before) * 1000;
+  };
+  return {
+    distKm: route.lengthM / 1000, driveMin, chargeMin, totalMin,
+    arriveMs: departMs + totalMin * 60000, kWh: energy.kWh, whkm: energy.kWh * 1000 / (route.lengthM / 1000),
+    arriveSoc: plan ? plan.arriveSoc : null, delayMin: route.delayS / 60, timeAt,
+  };
+}
+
+async function run() {
+  saveSettings();
+  const prog = $('progress');
+  prog.innerHTML = '';
+  let lastLine = null;
+  const step = (txt, done) => {
+    if (lastLine && lastLine.dataset.k === txt.split(' (')[0]) { lastLine.textContent = txt; return; }
+    if (lastLine) lastLine.className = 'done';
+    lastLine = document.createElement('div'); lastLine.className = 'run'; lastLine.dataset.k = txt.split(' (')[0]; lastLine.textContent = txt; prog.appendChild(lastLine);
+  };
+  const a = places.from, b = places.to;
+  if (!a || !b) { alertBox('Choisissez un départ et une arrivée dans les listes proposées (ou sur la carte).'); return; }
+  const dateV = $('date').value, timeV = $('time').value;
+  if (!dateV || !timeV) { alertBox('Indiquez la date et l’heure.'); return; }
+  const chosenMs = new Date(dateV + 'T' + timeV).getTime();
+  $('go').disabled = true;
+  try {
+    if ($('tmToken').value.trim() && $('tmVin').value) {
+      step('Lecture de la voiture (Teslemetry)');
+      try {
+        const c = await readCar();
+        // Batterie réelle si le départ est imminent
+        if (c && c.soc != null && Math.abs(chosenMs - Date.now()) < 3 * 3600e3) $('soc').value = Math.round(c.soc);
+      } catch (e) { alertBox(e.message); }
+    }
+    const opts = readOptions();
+    const startSoc = num('soc', 90);
+    let departMs = chosenMs;
+    let results = null;
+    for (let iter = 0; iter < (timeMode === 'arrive' ? 2 : 1); iter++) {
+      if (timeMode === 'arrive') {
+        const ok = results ? results.filter(r => r.plan) : [];
+        const est = ok.length ? Math.min(...ok.map(r => r.sum.totalMin)) + 3 : hav(a, b) / 1000 * 1.25 / 95 * 60 + 30;
+        departMs = chosenMs - est * 60000;
+      }
+      step('Itinéraires et trafic prévu' + (timeMode === 'arrive' ? ' (départ ' + fmtTime(departMs) + ')' : ''));
+      let routes;
+      if ($('ttKey').value.trim()) {
+        try { routes = await routesTomTom(a, b, departMs); }
+        catch (e) { alertBox(e.message + ' — bascule sur OSRM.'); }
+      }
+      if (!routes) routes = await routesOSRM(a, b, departMs);
+      results = [];
+      for (const r of routes.slice(0, 3)) {
+        results.push(await analyseRoute(r, departMs, opts, startSoc, step));
+      }
+    }
+    if (lastLine) lastLine.className = 'done';
+    results.sort((x, y) => (x.plan ? 0 : 1) - (y.plan ? 0 : 1) || x.sum.totalMin - y.sum.totalMin);
+    currentPlan = { results, sel: 0, opts, editing: null };
+    renderResults();
+    showTab('res');
+  } catch (e) {
+    if (lastLine) lastLine.className = 'err';
+    alertBox(e.message);
+  } finally {
+    $('go').disabled = false;
+  }
+}
+
+/* ---------- Affichage ---------- */
+const TIER_COL = { 1: '#ff5a4f', 2: '#f5b82e', 3: '#9aa7ad' };
+function renderResults(keepView) {
+  const { results, sel, opts } = currentPlan;
+  const best = results[0];
+  const pf = opts.pfInfo;
+  let html = `<p class="hint" style="margin-top:0">${esc(best.route.trafficSource)} · météo : ${esc(best.wx ? best.wx.source : 'indisponible')} · profil : ${opts.personalFactor === 1 ? 'référence' : ((opts.personalFactor - 1) * 100 >= 0 ? '+' : '') + ((opts.personalFactor - 1) * 100).toFixed(0) + ' % (' + Math.round(pf.km) + ' km appris)'}</p>`;
+  results.forEach((r, i) => {
+    const s = r.sum;
+    const socCls = s.arriveSoc == null || s.arriveSoc <= 0 ? 'bad' : s.arriveSoc < r.pp.minArriveDest - 0.5 ? 'warn' : 'ok';
+    html += `<div class="card ${i === sel ? 'sel' : ''}" data-i="${i}">
+      <h3><span>${esc(r.route.name)}${r.manualIds ? ' · modifié' : i === 0 && r.plan ? ' · recommandé' : ''}</span><span>${fmtDur(s.totalMin)}</span></h3>
+      <div class="hint" style="margin:0">Départ ${esc(fmtDay(r.departMs))} ${fmtTime(r.departMs)} → arrivée <b style="color:var(--ink)">${fmtTime(s.arriveMs)}</b>${new Date(s.arriveMs).getDate() !== new Date(r.departMs).getDate() ? ' (' + esc(fmtDay(s.arriveMs)) + ')' : ''}</div>
+      <div class="kpis">
+        <div class="kpi"><b>${s.distKm.toFixed(0)} km</b><span>distance</span></div>
+        <div class="kpi"><b>${s.whkm.toFixed(0)}</b><span>Wh/km prévus</span></div>
+        <div class="kpi"><b>${r.plan ? r.plan.stops.length : '—'}</b><span>arrêt${r.plan && r.plan.stops.length > 1 ? 's' : ''} · ${fmtDur(s.chargeMin)}</span></div>
+        <div class="kpi"><b class="${socCls}">${s.arriveSoc != null ? Math.round(s.arriveSoc) + ' %' : '—'}</b><span>à l'arrivée</span></div>
+      </div>
+      <div class="hint" style="margin:0">Conduite ${fmtDur(s.driveMin)}${s.delayMin > 2 ? ` dont <span class="warn">${fmtDur(s.delayMin)} de trafic</span>` : ''} · ${s.kWh.toFixed(1)} kWh · ${Math.round(r.energy.tempMin)} à ${Math.round(r.energy.tempMax)} °C${r.energy.rainMax > 0.3 ? ' · pluie' : ''}${Math.abs(r.energy.headAvg) > 1.5 ? (r.energy.headAvg > 0 ? ' · vent de face' : ' · vent arrière') : ''}</div>
+      ${!r.plan ? '<p class="bad">Aucun enchaînement de bornes possible avec ces réglages. Essayez d’autoriser les autres bornes rapides (Réglages) ou d’augmenter la charge maxi.</p>' : ''}
+      ${r.plan && r.plan.manual && !r.plan.feasible ? '<p class="bad">Avec ces arrêts, la batterie se vide avant d’arriver. Ajoutez ou rapprochez un arrêt.</p>' : r.plan && r.plan.manual && r.plan.warnings.length ? '<p class="warn">Attention : la réserve minimale n’est pas respectée sur au moins une étape.</p>' : ''}
+      ${r.plan && r.plan.usedTier3 ? '<p class="warn">Ce trajet nécessite une borne hors réseaux Tesla / Electra / partenaires.</p>' : ''}
+      ${i === sel && r.plan ? renderStops(r) : ''}
+      ${i === sel ? renderEditTools(r) : ''}
+    </div>`;
+  });
+  html += `<button class="btn small" id="sendDest" style="margin-top:6px">Envoyer la destination à la voiture</button><p class="hint">Envoie l’arrivée à la navigation de la voiture via Teslemetry (consomme des crédits Teslemetry). La voiture préchauffera la batterie avant un Superchargeur.</p>`;
+  $('results').innerHTML = html;
+  $('results').querySelectorAll('.card').forEach(c => c.onclick = e => { if (e.target.closest('button')) return; if (currentPlan.sel !== +c.dataset.i) { currentPlan.sel = +c.dataset.i; currentPlan.editing = null; renderResults(); } });
+  $('results').querySelectorAll('[data-send]').forEach(btn => btn.onclick = () => sendToCar(+btn.dataset.lat, +btn.dataset.lon, btn));
+  $('sendDest').onclick = e => sendToCar(places.to.lat, places.to.lon, e.target);
+  $('results').querySelectorAll('[data-act]').forEach(btn => btn.onclick = () => editAction(btn.dataset.act, btn.dataset.k, btn.dataset.id));
+  drawChart();
+  map.invalidateSize();
+  drawMap(keepView);
+}
+function renderStops(r) {
+  const s = r.sum;
+  const items = r.plan.stops.map((st, k) => {
+    const c = st.charger;
+    const at = s.timeAt(c.d);
+    return `<li><span class="dot tier${c.tier}"></span><div><b>${esc(c.name)}</b> <span class="badge">${esc(c.net)} · ${Math.round(c.powerKW)} kW</span><br>
+      <span class="hint">km ${(c.d / 1000).toFixed(0)} · arrivée ${fmtTime(at)} à ${Math.round(st.arriveSoc)} % → ${Math.round(st.departSoc)} %${c.offsetM > 600 ? ' · détour ' + st.detour.km.toFixed(1) + ' km' : ''}</span>
+      ${st.arriveSoc < r.pp.minArriveCharger ? `<br><span class="${st.arriveSoc <= 0 ? 'bad' : 'warn'}">Arrivée sous la réserve de ${r.pp.minArriveCharger} %</span>` : ''}
+      <div class="inline" style="gap:6px;margin-top:4px"><button class="btn small" data-act="change" data-k="${k}">Changer</button><button class="btn small" data-act="remove" data-k="${k}">Retirer</button><button class="btn small" data-send="1" data-lat="${c.lat}" data-lon="${c.lon}">Envoyer</button></div>
+      ${currentPlan.editing === 'stop' + k ? renderChoices(r, st.charger.d, 'replace', k) : ''}</div>
+      <div style="text-align:right"><b>${fmtDur(st.chargeMin)}</b></div></li>`;
+  }).join('');
+  return `<ul class="stops">${items || (r.plan.manual && !r.plan.feasible ? '' : '<li><span></span><span class="ok">Aucune recharge nécessaire</span><span></span></li>')}</ul>`;
+}
+function candidateChargers(r) {
+  const chosen = new Set(r.plan ? r.plan.stops.map(s => s.charger.id) : []);
+  return r.chargers.filter(c => !chosen.has(c.id) && (c.tier === 1 || (c.tier === 2 && $('useT2').checked) || c.tier === 3));
+}
+// Liste des bornes proposées pour remplacer un arrêt (autour de sa position) ou en ajouter un
+function renderChoices(r, aroundD, mode, k) {
+  let list = candidateChargers(r);
+  if (aroundD != null) list = list.filter(c => Math.abs(c.d - aroundD) < 90000).sort((a, b) => Math.abs(a.d - aroundD) - Math.abs(b.d - aroundD));
+  else list = list.sort((a, b) => a.d - b.d);
+  list = list.slice(0, aroundD != null ? 12 : 40);
+  if (!list.length) return '<p class="hint">Aucune autre borne connue à proximité du tracé.</p>';
+  return `<ul class="stops" style="margin-top:6px">${list.map(c => {
+    const delta = aroundD != null ? (c.d - aroundD) / 1000 : null;
+    return `<li><span class="dot tier${c.tier}"></span><div>${esc(c.name)} <span class="badge">${esc(c.net)} · ${Math.round(c.powerKW)} kW</span><br><span class="hint">km ${(c.d / 1000).toFixed(0)}${delta != null ? ' (' + (delta >= 0 ? '+' : '') + delta.toFixed(0) + ' km)' : ''}${c.offsetM > 600 ? ' · à ' + (c.offsetM / 1000).toFixed(1) + ' km du tracé' : ''}</span></div>
+      <div><button class="btn small" data-act="${mode}" data-k="${k == null ? '' : k}" data-id="${esc(c.id)}">Choisir</button></div></li>`;
+  }).join('')}</ul>`;
+}
+function renderEditTools(r) {
+  return `<div class="inline" style="gap:6px;margin-top:8px;flex-wrap:wrap">
+    <button class="btn small" data-act="openAdd">${currentPlan.editing === 'add' ? 'Fermer la liste' : 'Ajouter un arrêt'}</button>
+    ${r.manualIds ? '<button class="btn small" data-act="auto">Revenir au calcul automatique</button>' : ''}</div>
+    ${currentPlan.editing === 'add' ? renderChoices(r, null, 'add') : ''}
+    <p class="hint">Vous pouvez aussi cliquer sur une borne de la carte. Le temps de charge et la batterie sont recalculés à chaque modification.</p>`;
+}
+function editAction(act, k, id) {
+  const r = currentPlan.results[currentPlan.sel];
+  const ids = () => (r.plan ? r.plan.stops.map(s => s.charger.id) : []);
+  k = k === '' || k == null ? null : +k;
+  if (act === 'change') { currentPlan.editing = currentPlan.editing === 'stop' + k ? null : 'stop' + k; renderResults(true); return; }
+  if (act === 'openAdd') { currentPlan.editing = currentPlan.editing === 'add' ? null : 'add'; renderResults(true); return; }
+  let next;
+  if (act === 'auto') next = null;
+  else if (act === 'remove') next = ids().filter((x, i) => i !== k);
+  else if (act === 'replace') next = ids().map((x, i) => i === k ? id : x);
+  else if (act === 'add') next = ids().concat([id]);
+  else return;
+  r.manualIds = next;
+  currentPlan.editing = null;
+  computePlan(r);
+  renderResults(true);
+}
+function drawMap(keepView) {
+  const { results, sel } = currentPlan;
+  layers.routes.clearLayers(); layers.chargers.clearLayers();
+  results.forEach((r, i) => {
+    if (i === sel) return;
+    L.polyline(r.route.pts.map(p => [p.lat, p.lon]), { color: '#7d8c93', weight: 4, opacity: 0.6 })
+      .on('click', () => { currentPlan.sel = i; renderResults(); }).addTo(layers.routes);
+  });
+  const r = results[sel];
+  const line = L.polyline(r.route.pts.map(p => [p.lat, p.lon]), { color: '#3d9bff', weight: 6, opacity: 0.95 }).addTo(layers.routes);
+  for (const j of r.route.jams) {
+    if (!(j.delayS > 60)) continue;
+    const seg = r.route.pts.filter((p, k) => r.route.cumD[k] >= j.d0 && r.route.cumD[k] <= j.d1).map(p => [p.lat, p.lon]);
+    if (seg.length > 1) L.polyline(seg, { color: '#f5b82e', weight: 6 }).bindTooltip('Ralentissement prévu : +' + Math.round(j.delayS / 60) + ' min').addTo(layers.routes);
+  }
+  const chosen = new Set(r.plan ? r.plan.stops.map(s => s.charger.id) : []);
+  for (const c of r.chargers) {
+    if (chosen.has(c.id)) continue;
+    const allowed = c.tier === 1 || (c.tier === 2 && $('useT2').checked) || (c.tier === 3 && $('useT3').checked);
+    if (!allowed) continue;
+    const m = L.circleMarker([c.lat, c.lon], { radius: 5, color: TIER_COL[c.tier], weight: 1, fillOpacity: 0.5 }).addTo(layers.chargers);
+    m.bindTooltip(`${c.name} · ${c.net} · ${Math.round(c.powerKW)} kW · km ${(c.d / 1000).toFixed(0)}`);
+    m.on('click', () => {
+      const box = document.createElement('div');
+      const title = document.createElement('div'); title.style.marginBottom = '6px';
+      title.textContent = `${c.name} · ${c.net} · ${Math.round(c.powerKW)} kW · km ${(c.d / 1000).toFixed(0)}`;
+      box.appendChild(title);
+      const addBtn = (label, fn) => { const b = document.createElement('button'); b.className = 'btn small'; b.style.margin = '2px'; b.textContent = label; b.onclick = () => { map.closePopup(); fn(); }; box.appendChild(b); };
+      const stops = r.plan ? r.plan.stops : [];
+      if (stops.length) {
+        let near = 0; stops.forEach((st, k) => { if (Math.abs(st.charger.d - c.d) < Math.abs(stops[near].charger.d - c.d)) near = k; });
+        addBtn('Remplacer l’arrêt ' + (near + 1), () => editAction('replace', String(near), c.id));
+      }
+      addBtn('Ajouter comme arrêt', () => editAction('add', '', c.id));
+      L.popup().setLatLng([c.lat, c.lon]).setContent(box).openOn(map);
+    });
+  }
+  if (r.plan) r.plan.stops.forEach((st, k) => {
+    const c = st.charger;
+    L.marker([c.lat, c.lon], { icon: pinIcon(TIER_COL[c.tier], k + 1) }).bindTooltip(`${c.name} (${c.net}) : ${Math.round(st.arriveSoc)} → ${Math.round(st.departSoc)} %, ${fmtDur(st.chargeMin)}`).addTo(layers.chargers);
+  });
+  if (!keepView) map.fitBounds(line.getBounds(), { padding: [30, 30] });
+}
+function drawChart() {
+  const r = currentPlan.results[currentPlan.sel];
+  const wrap = $('chartWrap'); wrap.style.display = 'block';
+  const svg = $('chart');
+  const W = svg.clientWidth || 600, H = 170, pl = 38, pr = 38, pt = 10, pb = 22;
+  const total = r.samples[r.samples.length - 1].d;
+  const alts = r.samples.map(s => s.alt || 0);
+  const aMin = Math.min(...alts), aMax = Math.max(...alts, aMin + 50);
+  const x = d => pl + (W - pl - pr) * d / total;
+  const yA = a => pt + (H - pt - pb) * (1 - (a - aMin) / (aMax - aMin));
+  const yS = s => pt + (H - pt - pb) * (1 - s / 100);
+  let area = `M${x(0)},${H - pb}`;
+  r.samples.forEach(s => area += `L${x(s.d).toFixed(1)},${yA(s.alt || 0).toFixed(1)}`);
+  area += `L${x(total)},${H - pb}Z`;
+  // courbe de batterie
+  const cap = M.CAR.usableKWh;
+  const stops = r.plan ? r.plan.stops : [];
+  let soc = r.pp.startSoc, path = '', lastE = 0, si = 0;
+  const pts = [];
+  for (const c of r.energy.cum) {
+    while (si < stops.length && stops[si].charger.d <= c.d) {
+      const st = stops[si];
+      const eAt = M.energyAt(r.energy.cum, st.charger.d);
+      soc -= (eAt - lastE) / cap * 100; lastE = eAt;
+      pts.push([st.charger.d, soc]); soc = st.departSoc; pts.push([st.charger.d, soc]);
+      si++;
+    }
+    soc -= (c.e - lastE) / cap * 100; lastE = c.e;
+    pts.push([c.d, soc]);
+  }
+  path = pts.map((p, i) => (i ? 'L' : 'M') + x(p[0]).toFixed(1) + ',' + yS(Math.max(0, p[1])).toFixed(1)).join('');
+  let grid = '';
+  for (const s of [0, 20, 50, 80, 100]) grid += `<line x1="${pl}" x2="${W - pr}" y1="${yS(s)}" y2="${yS(s)}" stroke="#2a363d"/><text x="${W - pr + 4}" y="${yS(s) + 4}" fill="#93a3ab" font-size="11">${s}%</text>`;
+  grid += `<text x="4" y="${yA(aMax) + 10}" fill="#93a3ab" font-size="11">${Math.round(aMax)} m</text><text x="4" y="${yA(aMin)}" fill="#93a3ab" font-size="11">${Math.round(aMin)} m</text>`;
+  const kmStep = total > 600000 ? 100 : total > 250000 ? 50 : total > 80000 ? 20 : 5;
+  for (let k = 0; k * kmStep * 1000 <= total; k++) grid += `<text x="${x(k * kmStep * 1000)}" y="${H - 6}" fill="#93a3ab" font-size="11" text-anchor="middle">${k * kmStep}</text>`;
+  const marks = stops.map(st => `<circle cx="${x(st.charger.d)}" cy="${yS(st.arriveSoc)}" r="5" fill="${TIER_COL[st.charger.tier]}" stroke="#fff"/>`).join('');
+  const reserve = `<line x1="${pl}" x2="${W - pr}" y1="${yS(r.pp.minArriveCharger)}" y2="${yS(r.pp.minArriveCharger)}" stroke="#ff6b5f" stroke-dasharray="4 4" opacity=".6"/>`;
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  svg.innerHTML = grid + `<path d="${area}" fill="#3a4950" opacity=".7"/>` + reserve + `<path d="${path}" fill="none" stroke="#3d9bff" stroke-width="2.5"/>` + marks;
+}
+async function sendToCar(lat, lon, btn) {
+  if (!$('tmToken').value.trim() || !$('tmVin').value) { showTab('settings'); return; }
+  btn.disabled = true; const t = btn.textContent; btn.textContent = 'Envoi…';
+  try {
+    await tmPost(`/api/1/vehicles/${encodeURIComponent($('tmVin').value)}/command/navigation_gps_request`, { lat, lon, order: 0 });
+    btn.textContent = 'Envoyé ✓';
+  } catch (e) { btn.textContent = 'Échec'; btn.title = e.message; }
+  setTimeout(() => { btn.textContent = t; btn.disabled = false; }, 4000);
+}
+function showTab(name) {
+  document.querySelectorAll('nav.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === name));
+  document.querySelectorAll('section.tab').forEach(s => s.classList.toggle('on', s.id === 'tab-' + name));
+}
+
+/* ---------- Démarrage ---------- */
+document.querySelectorAll('nav.tabs button').forEach(b => b.onclick = () => showTab(b.dataset.tab));
+document.querySelectorAll('#timeMode button').forEach(b => b.onclick = () => {
+  timeMode = b.dataset.v; document.querySelectorAll('#timeMode button').forEach(x => x.classList.toggle('on', x === b)); saveSettings();
+});
+setupAutocomplete('from'); setupAutocomplete('to');
+FIELDS.forEach(f => $(f) && $(f).addEventListener('change', () => { saveSettings(); if (f === 'applyPf') renderProfile(); }));
+$('go').onclick = run;
+$('tmTest').onclick = connectCar;
+$('tmVin').onchange = () => { saveSettings(); readCar().then(renderProfile).catch(e => alertBox(e.message)); };
+$('fromCar').onclick = async () => {
+  try {
+    const c = carData || await readCar();
+    if (!c || !c.loc) { showTab('settings'); return; }
+    setPlace('from', { lat: c.loc.latitude, lon: c.loc.longitude, label: 'Position de la voiture' });
+    saveSettings();
+  } catch (e) { alertBox(e.message); }
+};
+$('syncCar').onclick = () => readCar().then(renderProfile).catch(e => alertBox(e.message));
+$('mAdd').onclick = () => {
+  const km = num('mKm', 0), whkm = num('mWh', 0), temp = num('mT', 10);
+  if (km < 3 || whkm < 50) return;
+  const m = LS.get('manual', []); m.push({ t: Date.now(), km, whkm, temp }); LS.set('manual', m);
+  $('mKm').value = ''; $('mWh').value = ''; renderProfile();
+};
+$('pfCopy').onclick = () => navigator.clipboard && navigator.clipboard.writeText($('pfJson').value).catch(() => { });
+$('pfImport').onclick = () => {
+  try { const j = JSON.parse($('pfJson').value); if (Array.isArray(j.snaps)) LS.set('snaps', j.snaps); if (Array.isArray(j.manual)) LS.set('manual', j.manual); renderProfile(); }
+  catch (e) { alertBox('Sauvegarde illisible.'); }
+};
+$('pfReset').onclick = () => { if ($('pfReset').dataset.c) { LS.set('snaps', []); LS.set('manual', []); renderProfile(); delete $('pfReset').dataset.c; $('pfReset').textContent = 'Tout effacer'; } else { $('pfReset').dataset.c = 1; $('pfReset').textContent = 'Confirmer l’effacement'; } };
+window.addEventListener('resize', () => currentPlan && drawChart());
+
+const now = new Date(Date.now() + 15 * 60000);
+$('date').value = localDate(now); $('time').value = pad(now.getHours()) + ':' + pad(Math.floor(now.getMinutes() / 5) * 5);
+loadSettings();
+renderProfile(); renderVerification();
+if ($('tmToken').value.trim() && $('tmVin').value) readCar().then(renderProfile).catch(() => { $('carStatus').textContent = 'Voiture injoignable'; });
+setInterval(() => { if ($('autoSync').checked && $('tmToken').value.trim() && $('tmVin').value) readCar().then(renderProfile).catch(() => { }); }, 10 * 60000);
+}
+
+</script>
+</body>
+</html>
