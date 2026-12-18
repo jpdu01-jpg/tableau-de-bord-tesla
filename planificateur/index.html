@@ -64,6 +64,7 @@ button.small{min-height:34px;padding:5px 10px;font-size:13px}
 .stops li{display:grid;grid-template-columns:14px minmax(0,1fr) auto;gap:8px;padding:7px 0;border-top:1px solid var(--line);font-size:13.5px}
 .dot{width:12px;height:12px;border-radius:50%;margin-top:4px}
 .tier1{background:var(--t1)}.tier2{background:var(--t2)}.tier3{background:var(--t3)}
+.gmap{color:inherit;text-decoration:underline dotted;text-underline-offset:2px}.gmap:hover{color:var(--t1,#3d9bff)}
 .badge{font-size:11px;padding:1px 6px;border-radius:10px;border:1px solid var(--line);color:var(--mute);white-space:nowrap}
 .warn{color:var(--warn)}.bad{color:var(--bad)}.ok{color:var(--ok)}
 table{width:100%;border-collapse:collapse;font-size:13px;margin-top:8px}
@@ -84,7 +85,7 @@ summary{cursor:pointer;color:var(--mute);font-size:13.5px}
 </head>
 <body>
 <header>
-  <h1>Planificateur de trajet <span style="font-size:11px;font-weight:400;opacity:.55">version du 18/12 (5)</span></h1>
+  <h1>Planificateur de trajet <span style="font-size:11px;font-weight:400;opacity:.55">version du 18/12 (6)</span></h1>
   <span class="car">Model Y Grande Autonomie Propulsion</span>
   <span class="spacer"></span>
   <span id="carStatus">Voiture non connectée</span>
@@ -1418,7 +1419,7 @@ function renderResults(keepView) {
   });
   html += `<button class="btn small" id="sendDest" style="margin-top:6px">Envoyer seulement la destination</button><p class="hint">Envoie l’arrivée (sans les arrêts) à la navigation de la voiture via Teslemetry (consomme des crédits Teslemetry). La voiture préchauffera la batterie avant un Superchargeur.</p>`;
   $('results').innerHTML = html;
-  $('results').querySelectorAll('.card').forEach(c => c.onclick = e => { if (e.target.closest('button')) return; if (currentPlan.sel !== +c.dataset.i) { currentPlan.sel = +c.dataset.i; currentPlan.editing = null; renderResults(); } });
+  $('results').querySelectorAll('.card').forEach(c => c.onclick = e => { if (e.target.closest('button, a')) return; if (currentPlan.sel !== +c.dataset.i) { currentPlan.sel = +c.dataset.i; currentPlan.editing = null; renderResults(); } });
   $('results').querySelectorAll('[data-send]').forEach(btn => btn.onclick = () => sendToCar(+btn.dataset.lat, +btn.dataset.lon, btn));
   $('sendDest').onclick = e => sendToCar(places.to.lat, places.to.lon, e.target);
   $('results').querySelectorAll('[data-sendtrip]').forEach(btn => btn.onclick = () => sendTripToCar(currentPlan.results[currentPlan.sel], btn));
@@ -1427,12 +1428,15 @@ function renderResults(keepView) {
   map.invalidateSize();
   drawMap(keepView);
 }
+// Nom de station cliquable : ouvre l'emplacement dans Google Maps (nouvel onglet).
+const gmapUrl = c => 'https://www.google.com/maps/search/?api=1&query=' + c.lat + ',' + c.lon;
+const gmapLink = c => `<a class="gmap" href="${gmapUrl(c)}" target="_blank" rel="noopener" title="Voir sur Google Maps">${esc(c.name)}</a>`;
 function renderStops(r) {
   const s = r.sum;
   const items = r.plan.stops.map((st, k) => {
     const c = st.charger;
     const at = s.timeAt(c.d);
-    return `<li><span class="dot tier${c.tier}"></span><div><b>${esc(c.name)}</b> <span class="badge">${esc(c.net)} · ${Math.round(c.powerKW)} kW</span><br>
+    return `<li><span class="dot tier${c.tier}"></span><div><b>${gmapLink(c)}</b> <span class="badge">${esc(c.net)} · ${Math.round(c.powerKW)} kW</span><br>
       <span class="hint">km ${(c.d / 1000).toFixed(0)} · arrivée ${fmtTime(at)} à ${Math.round(st.arriveSoc)} % → ${Math.round(st.departSoc)} %${c.offsetM > 600 ? ' · détour ' + st.detour.km.toFixed(1) + ' km' : ''}</span>
       ${st.arriveSoc < r.pp.minArriveCharger ? `<br><span class="${st.arriveSoc <= 0 ? 'bad' : 'warn'}">Arrivée sous la réserve de ${r.pp.minArriveCharger} %</span>` : ''}
       <div class="inline" style="gap:6px;margin-top:4px"><button class="btn small" data-act="change" data-k="${k}">Changer</button><button class="btn small" data-act="remove" data-k="${k}">Retirer</button><button class="btn small" data-send="1" data-lat="${c.lat}" data-lon="${c.lon}">Envoyer</button></div>
@@ -1460,7 +1464,7 @@ function renderAllChargers(r) {
   const items = list.map(c => {
     const soc = socAt(r, c.d), isStop = chosen.has(c.id);
     const cls = soc <= 0 ? 'bad' : soc < r.pp.minArriveCharger ? 'warn' : '';
-    return `<li><span class="dot tier${c.tier}"></span><div><b>${esc(c.name)}</b> <span class="badge">${esc(c.net)} · ${Math.round(c.powerKW)} kW${c.stalls ? ' · ' + c.stalls + ' points' : ''}</span>${isStop ? ' <span class="badge" style="color:var(--ink)">arrêt prévu</span>' : ''}<br>
+    return `<li><span class="dot tier${c.tier}"></span><div><b>${gmapLink(c)}</b> <span class="badge">${esc(c.net)} · ${Math.round(c.powerKW)} kW${c.stalls ? ' · ' + c.stalls + ' points' : ''}</span>${isStop ? ' <span class="badge" style="color:var(--ink)">arrêt prévu</span>' : ''}<br>
       <span class="hint">km ${(c.d / 1000).toFixed(0)} · vers ${fmtTime(r.sum.timeAt(c.d))} · batterie <span class="${cls}">${Math.round(soc)} %</span>${c.offsetM > 600 ? ' · à ' + (c.offsetM / 1000).toFixed(1) + ' km du tracé' : ''}</span></div>
       <div style="display:flex;flex-direction:column;gap:4px">${isStop ? '' : `<button class="btn small" data-act="add" data-k="" data-id="${esc(c.id)}">+ Arrêt</button>`}<button class="btn small" data-send="1" data-lat="${c.lat}" data-lon="${c.lon}">Envoyer</button></div></li>`;
   }).join('');
@@ -1481,7 +1485,7 @@ function renderChoices(r, aroundD, mode, k) {
   if (!list.length) return '<p class="hint">Aucune autre borne connue à proximité du tracé.</p>';
   return `<ul class="stops" style="margin-top:6px">${list.map(c => {
     const delta = aroundD != null ? (c.d - aroundD) / 1000 : null;
-    return `<li><span class="dot tier${c.tier}"></span><div>${esc(c.name)} <span class="badge">${esc(c.net)} · ${Math.round(c.powerKW)} kW</span><br><span class="hint">km ${(c.d / 1000).toFixed(0)}${delta != null ? ' (' + (delta >= 0 ? '+' : '') + delta.toFixed(0) + ' km)' : ''}${c.offsetM > 600 ? ' · à ' + (c.offsetM / 1000).toFixed(1) + ' km du tracé' : ''}</span></div>
+    return `<li><span class="dot tier${c.tier}"></span><div>${gmapLink(c)} <span class="badge">${esc(c.net)} · ${Math.round(c.powerKW)} kW</span><br><span class="hint">km ${(c.d / 1000).toFixed(0)}${delta != null ? ' (' + (delta >= 0 ? '+' : '') + delta.toFixed(0) + ' km)' : ''}${c.offsetM > 600 ? ' · à ' + (c.offsetM / 1000).toFixed(1) + ' km du tracé' : ''}</span></div>
       <div><button class="btn small" data-act="${mode}" data-k="${k == null ? '' : k}" data-id="${esc(c.id)}">Choisir</button></div></li>`;
   }).join('')}</ul>`;
 }
@@ -1534,7 +1538,8 @@ function drawMap(keepView) {
     m.on('click', () => {
       const box = document.createElement('div');
       const title = document.createElement('div'); title.style.marginBottom = '6px';
-      title.textContent = `${c.name} · ${c.net} · ${Math.round(c.powerKW)} kW · km ${(c.d / 1000).toFixed(0)}`;
+      const a = document.createElement('a'); a.href = gmapUrl(c); a.target = '_blank'; a.rel = 'noopener'; a.className = 'gmap'; a.textContent = c.name;
+      title.appendChild(a); title.appendChild(document.createTextNode(` · ${c.net} · ${Math.round(c.powerKW)} kW · km ${(c.d / 1000).toFixed(0)}`));
       box.appendChild(title);
       const addBtn = (label, fn) => { const b = document.createElement('button'); b.className = 'btn small'; b.style.margin = '2px'; b.textContent = label; b.onclick = () => { map.closePopup(); fn(); }; box.appendChild(b); };
       const stops = r.plan ? r.plan.stops : [];
