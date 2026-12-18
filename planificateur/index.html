@@ -517,12 +517,17 @@ const fmtDur = min => { min = Math.round(min); const h = Math.floor(min / 60), m
 const fmtDay = ms => new Date(ms).toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' });
 const localDate = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
 const utcDate = ms => new Date(ms).toISOString().slice(0, 10);
-async function fetchJSON(url, opts, label) {
+async function fetchJSON(url, opts, label, timeoutMs) {
   let r;
-  try { r = await fetch(url, opts); } catch (e) { throw new Error((label || 'Service') + ' injoignable (réseau ou blocage CORS)'); }
+  const o = timeoutMs && window.AbortSignal && AbortSignal.timeout ? Object.assign({}, opts, { signal: AbortSignal.timeout(timeoutMs) }) : opts;
+  try { r = await fetch(url, o); } catch (e) {
+    const err = new Error((label || 'Service') + (e && e.name === 'TimeoutError' ? ' : pas de réponse à temps' : ' injoignable (réseau ou blocage CORS)'));
+    err.status = 0; throw err;
+  }
   if (!r.ok) {
-    let t = ''; try { t = (await r.text()).slice(0, 200); } catch (e) { }
-    throw new Error((label || 'Service') + ' : erreur ' + r.status + (t ? ' – ' + t : ''));
+    let t = ''; try { t = (await r.text()).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 160); } catch (e) { }
+    const err = new Error((label || 'Service') + ' : erreur ' + r.status + (t ? ' – ' + t : ''));
+    err.status = r.status; throw err;
   }
   return r.json();
 }
@@ -855,24 +860,96 @@ function resample(route) {
   }
   return out;
 }
-async function addElevation(samples, progress) {
-  const chunks = [];
-  for (let i = 0; i < samples.length; i += 100) chunks.push(samples.slice(i, i + 100));
-  let done = 0;
-  const worker = async () => {
-    while (chunks.length) {
-      const c = chunks.shift();
-      const url = `https://api.open-meteo.com/v1/elevation?latitude=${c.map(s => s.lat.toFixed(5)).join(',')}&longitude=${c.map(s => s.lon.toFixed(5)).join(',')}`;
-      let j;
-      for (let attempt = 0; ; attempt++) {
-        try { j = await fetchJSON(url, null, 'Relief (Open-Meteo)'); break; }
-        catch (e) { if (attempt >= 2) throw e; await sleep(1500 * (attempt + 1)); }
-      }
-      c.forEach((s, i) => s.alt = j.elevation[i]);
-      progress(++done);
+/* Open-Meteo (gratuit) compte chaque point demandé comme un appel, avec une limite d'environ 600 par minute.
+   On reste donc sous un budget de points par minute, on attend la minute suivante en cas de refus (erreur 429),
+   et on garde les résultats : les itinéraires alternatifs et les nouveaux calculs réutilisent les mêmes points. */
+const OM_BUDGET = 500;
+const omLog = [];
+async function omFetch(url, nPoints, label, wait) {
+  for (let attempt = 0; ; attempt++) {
+    for (;;) {
+      const now = Date.now();
+      while (omLog.length && now - omLog[0].t > 61000) omLog.shift();
+      const used = omLog.reduce((x, e) => x + e.n, 0);
+      if (!omLog.length || used + nPoints <= OM_BUDGET) break;
+      const s = Math.ceil((omLog[0].t + 61000 - now) / 1000);
+      if (wait) wait('pause limite gratuite Open-Meteo, reprise dans ' + s + ' s');
+      await sleep(Math.min(5000, s * 1000));
     }
-  };
-  await Promise.all([worker(), worker(), worker()]);
+    omLog.push({ t: Date.now(), n: nPoints });
+    try { return await fetchJSON(url, null, label, 30000); }
+    catch (e) {
+      if (attempt >= 3 || (e.status && e.status !== 429 && e.status < 500)) throw e;
+      if (e.status === 429) omLog.push({ t: Date.now(), n: OM_BUDGET }); // tout le budget de la minute est consommé
+      else await sleep(2000 * (attempt + 1));
+    }
+  }
+}
+// Relief mis en mémoire dans le navigateur (le terrain ne change pas) : clé = cellule de ~200 m.
+const ELEV_KEY = 'elev', ELEV_MAX = 25000;
+let elevCache = null;
+const elevCell = (lat, lon) => Math.floor(lat / 0.002) + ':' + Math.floor(lon / 0.002);
+function elevLoad() {
+  if (elevCache) return elevCache;
+  elevCache = new Map();
+  for (const [k, v] of LS.get(ELEV_KEY, [])) {
+    if (!elevCache.has(k)) elevCache.set(k, []);
+    elevCache.get(k).push(v);
+  }
+  return elevCache;
+}
+function elevSave() {
+  const all = [];
+  for (const [k, list] of elevCache) for (const v of list) all.push([k, v]);
+  LS.set(ELEV_KEY, all.slice(-ELEV_MAX));
+}
+function elevLookup(p) {
+  const c = elevLoad(), i = Math.floor(p.lat / 0.002), j = Math.floor(p.lon / 0.002);
+  let best = null, bd = 120; // point connu à moins de 120 m
+  for (let di = -1; di <= 1; di++) for (let dj = -1; dj <= 1; dj++) {
+    for (const v of c.get((i + di) + ':' + (j + dj)) || []) {
+      const d = hav(p, { lat: v[0], lon: v[1] });
+      if (d < bd) { bd = d; best = v[2]; }
+    }
+  }
+  return best;
+}
+async function addElevation(samples, progress) {
+  // Au plus ~450 points interrogés par itinéraire (environ tous les 2 km sur 900 km) ; les autres sont interpolés.
+  const every = Math.max(1, Math.ceil(samples.length / 450));
+  const keyIdx = [];
+  for (let i = 0; i < samples.length; i += every) keyIdx.push(i);
+  if (keyIdx[keyIdx.length - 1] !== samples.length - 1) keyIdx.push(samples.length - 1);
+  const missing = [];
+  for (const i of keyIdx) {
+    const s = samples[i], v = elevLookup(s);
+    if (v != null) s.alt = v; else missing.push(s);
+  }
+  const chunks = [];
+  for (let i = 0; i < missing.length; i += 100) chunks.push(missing.slice(i, i + 100));
+  let done = 0;
+  progress(0, chunks.length ? chunks.length + ' lots à télécharger' : 'déjà en mémoire');
+  for (const c of chunks) {
+    const url = `https://api.open-meteo.com/v1/elevation?latitude=${c.map(s => s.lat.toFixed(5)).join(',')}&longitude=${c.map(s => s.lon.toFixed(5)).join(',')}`;
+    const j = await omFetch(url, c.length, 'Relief (Open-Meteo)', w => progress(done, w));
+    const cache = elevLoad();
+    c.forEach((s, i) => {
+      s.alt = j.elevation[i];
+      const k = elevCell(s.lat, s.lon);
+      if (!cache.has(k)) cache.set(k, []);
+      cache.get(k).push([+s.lat.toFixed(5), +s.lon.toFixed(5), s.alt]);
+    });
+    elevSave();
+    progress(++done, done + '/' + chunks.length + ' lots');
+  }
+  // interpolation entre points interrogés
+  for (let n = 0; n < keyIdx.length - 1; n++) {
+    const i0 = keyIdx[n], i1 = keyIdx[n + 1], a = samples[i0], b = samples[i1];
+    for (let i = i0 + 1; i < i1; i++) {
+      const f = b.d > a.d ? (samples[i].d - a.d) / (b.d - a.d) : 0;
+      samples[i].alt = a.alt + (b.alt - a.alt) * f;
+    }
+  }
   // lissage (bruit du modèle numérique de terrain)
   const raw = samples.map(s => s.alt || 0);
   samples.forEach((s, i) => {
@@ -881,14 +958,16 @@ async function addElevation(samples, progress) {
     s.alt = sum / n;
   });
 }
-async function weatherFor(samples, departMs, extraHours) {
+// Météo gardée pendant la séance : cellules de 0,1° (~10 km), partagées par les itinéraires alternatifs.
+const wxCache = new Map();
+async function weatherFor(samples, departMs, extraHours, wait) {
   const total = samples[samples.length - 1].d;
   const n = Math.min(40, Math.max(2, Math.ceil(total / 40000) + 1));
   const locs = [];
   for (let i = 0; i < n; i++) {
     const d = total * i / (n - 1);
     const s = samples.reduce((b, x) => Math.abs(x.d - d) < Math.abs(b.d - d) ? x : b, samples[0]);
-    locs.push({ d: s.d, lat: s.lat, lon: s.lon });
+    locs.push({ d: s.d, lat: Math.round(s.lat * 10) / 10, lon: Math.round(s.lon * 10) / 10 });
   }
   const endMs = departMs + (samples[samples.length - 1].t + (extraHours || 6) * 3600) * 1000;
   const daysAhead = (endMs - Date.now()) / 864e5;
@@ -900,16 +979,26 @@ async function weatherFor(samples, departMs, extraHours) {
     const y = 365 * 864e5;
     base = 'https://archive-api.open-meteo.com/v1/archive'; start = utcDate(departMs - y); end = utcDate(endMs - y); source = 'Climatologie (mêmes dates l’an dernier)';
   }
-  const url = `${base}?latitude=${locs.map(l => l.lat.toFixed(3)).join(',')}&longitude=${locs.map(l => l.lon.toFixed(3)).join(',')}` +
-    `&hourly=temperature_2m,precipitation,wind_speed_10m,wind_direction_10m&wind_speed_unit=ms&timezone=GMT&start_date=${start}&end_date=${end}`;
-  const j = await fetchJSON(url, null, 'Météo (Open-Meteo)');
-  const arr = Array.isArray(j) ? j : [j];
   const shift = source.startsWith('Clim') ? 365 * 864e5 : 0;
-  locs.forEach((l, i) => {
-    const h = arr[i].hourly;
-    l.byHour = new Map();
-    h.time.forEach((t, k) => l.byHour.set(Date.parse(t + ':00Z') + shift, { temp: h.temperature_2m[k], rain: h.precipitation[k], ws: h.wind_speed_10m[k], wd: h.wind_direction_10m[k] }));
-  });
+  const keyOf = l => [base, start, end, l.lat.toFixed(1), l.lon.toFixed(1)].join('|');
+  const todo = [];
+  for (const l of locs) {
+    const c = wxCache.get(keyOf(l));
+    if (c && Date.now() - c.t < 3600e3) l.byHour = c.byHour;
+    else if (!todo.some(x => keyOf(x) === keyOf(l))) todo.push(l);
+  }
+  if (todo.length) {
+    const url = `${base}?latitude=${todo.map(l => l.lat.toFixed(1)).join(',')}&longitude=${todo.map(l => l.lon.toFixed(1)).join(',')}` +
+      `&hourly=temperature_2m,precipitation,wind_speed_10m,wind_direction_10m&wind_speed_unit=ms&timezone=GMT&start_date=${start}&end_date=${end}`;
+    const j = await omFetch(url, todo.length, 'Météo (Open-Meteo)', wait);
+    const arr = Array.isArray(j) ? j : [j];
+    todo.forEach((l, i) => {
+      const h = arr[i].hourly, byHour = new Map();
+      h.time.forEach((t, k) => byHour.set(Date.parse(t + ':00Z') + shift, { temp: h.temperature_2m[k], rain: h.precipitation[k], ws: h.wind_speed_10m[k], wd: h.wind_direction_10m[k] }));
+      wxCache.set(keyOf(l), { t: Date.now(), byHour });
+    });
+  }
+  for (const l of locs) if (!l.byHour) l.byHour = wxCache.get(keyOf(l)).byHour;
   return {
     source,
     at(d, ms) {
@@ -948,7 +1037,8 @@ function computeEnergy(samples, wx, departMs, opts, delayBeforeD) {
 }
 
 /* ---------- Bornes (OpenStreetMap via Overpass) ---------- */
-const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter'];
+// Serveurs Overpass essayés dans l'ordre (le principal est souvent surchargé : erreur 504).
+const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter', 'https://overpass.kumi.systems/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter'];
 function classify(tags) {
   const txt = ['operator', 'brand', 'network', 'name', 'operator:short', 'brand:wikidata'].map(k => tags[k] || '').join(' ').toLowerCase();
   let net = null, tier = 3, defKW = 150;
@@ -979,28 +1069,62 @@ function classify(tags) {
   if (tier === 3) { net = tags.operator || tags.network || tags.brand || 'Borne rapide'; if (kw < 100) return null; }
   return { net, tier, kw };
 }
-async function chargersAlong(samples) {
-  const total = samples[samples.length - 1].d;
-  const step = Math.max(2500, total / 350);
-  const coords = [];
-  let next = 0;
-  for (const s of samples) if (s.d >= next) { coords.push(s.lat.toFixed(4), s.lon.toFixed(4)); next = s.d + step; }
-  const last = samples[samples.length - 1]; coords.push(last.lat.toFixed(4), last.lon.toFixed(4));
-  const q = `[out:json][timeout:120];nwr["amenity"="charging_station"](around:3000,${coords.join(',')});out center tags;`;
-  let j, lastErr;
-  for (const ep of OVERPASS) {
-    try { j = await fetchJSON(ep, { method: 'POST', body: 'data=' + encodeURIComponent(q), headers: { 'Content-Type': 'application/x-www-form-urlencoded' } }, 'Bornes (Overpass)'); break; }
-    catch (e) { lastErr = e; }
+/* Les bornes sont demandées par carreaux de 0,1° (~10 km), gardés 7 jours dans le navigateur : les itinéraires
+   alternatifs et les nouveaux calculs réutilisent les carreaux déjà connus. Petites requêtes, plusieurs serveurs,
+   nouvel essai : une panne d'Overpass ne fait perdre que les carreaux concernés. */
+const TILE = 0.1, TILE_TTL = 7 * 864e5, TILE_BATCH = 40;
+const tileKey = (i, j) => i + ':' + j;
+async function overpass(q, wait) {
+  let lastErr;
+  for (let round = 0; round < 2; round++) {
+    for (const ep of OVERPASS) {
+      try { return await fetchJSON(ep, { method: 'POST', body: 'data=' + encodeURIComponent(q), headers: { 'Content-Type': 'application/x-www-form-urlencoded' } }, 'Bornes (Overpass)', 70000); }
+      catch (e) { lastErr = e; }
+    }
+    if (round === 0) { if (wait) wait('serveurs occupés, nouvel essai dans 10 s'); await sleep(10000); }
   }
-  if (!j) throw lastErr;
+  throw lastErr;
+}
+async function chargersAlong(samples, progress) {
+  // carreaux à moins de 3 km du tracé
+  const need = new Set();
+  for (const s of samples) {
+    const dLat = 0.03, dLon = 0.03 / Math.max(0.2, Math.cos(rad(s.lat)));
+    for (const la of [s.lat - dLat, s.lat, s.lat + dLat]) for (const lo of [s.lon - dLon, s.lon, s.lon + dLon]) need.add(tileKey(Math.floor(la / TILE), Math.floor(lo / TILE)));
+  }
+  const store = LS.get('chargerTiles', {});
+  const now = Date.now();
+  for (const k in store) if (now - store[k].t > TILE_TTL) delete store[k];
+  const todo = [...need].filter(k => !store[k]);
+  const batches = [];
+  for (let i = 0; i < todo.length; i += TILE_BATCH) batches.push(todo.slice(i, i + TILE_BATCH));
+  let failed = 0, lastErr = null;
+  for (let n = 0; n < batches.length; n++) {
+    progress(n + '/' + batches.length + ' zones');
+    const boxes = batches[n].map(k => {
+      const [i, j] = k.split(':').map(Number);
+      return `nwr["amenity"="charging_station"](${(i * TILE).toFixed(1)},${(j * TILE).toFixed(1)},${((i + 1) * TILE).toFixed(1)},${((j + 1) * TILE).toFixed(1)});`;
+    }).join('');
+    let j;
+    try { j = await overpass(`[out:json][timeout:60];(${boxes});out center tags;`, w => progress(n + '/' + batches.length + ' zones, ' + w)); }
+    catch (e) { failed++; lastErr = e; continue; }
+    for (const k of batches[n]) store[k] = { t: now, c: [] };
+    for (const el of j.elements) {
+      const lat = el.lat != null ? el.lat : el.center && el.center.lat, lon = el.lon != null ? el.lon : el.center && el.center.lon;
+      if (lat == null) continue;
+      const c = classify(el.tags || {});
+      if (!c) continue;
+      const k = tileKey(Math.floor(lat / TILE), Math.floor(lon / TILE));
+      if (!store[k]) continue;
+      store[k].c.push({ id: el.type + '/' + el.id, lat, lon, name: (el.tags && (el.tags.name || el.tags['addr:city'])) || c.net, net: c.net, tier: c.tier, powerKW: c.kw, stalls: el.tags && +el.tags.capacity || null });
+    }
+    LS.set('chargerTiles', store);
+  }
+  progress(batches.length + '/' + batches.length + ' zones');
+  if (failed && failed === batches.length && ![...need].some(k => store[k])) throw lastErr;
+  if (failed) alertBox(`Bornes : ${failed} zone(s) sur ${batches.length} indisponible(s) (Overpass surchargé), certaines bornes peuvent manquer. Relancez le calcul dans quelques minutes. ${lastErr.message}`);
   const out = [];
-  for (const el of j.elements) {
-    const lat = el.lat != null ? el.lat : el.center && el.center.lat, lon = el.lon != null ? el.lon : el.center && el.center.lon;
-    if (lat == null) continue;
-    const c = classify(el.tags || {});
-    if (!c) continue;
-    out.push({ id: el.type + '/' + el.id, lat, lon, name: (el.tags && (el.tags.name || el.tags['addr:city'])) || c.net, net: c.net, tier: c.tier, powerKW: c.kw, stalls: el.tags && +el.tags.capacity || null });
-  }
+  for (const k of need) if (store[k]) out.push(...store[k].c);
   // dédoublonnage (plusieurs points OSM pour une même station)
   const uniq = [];
   for (const c of out.sort((a, b) => a.tier - b.tier || b.powerKW - a.powerKW)) {
@@ -1049,14 +1173,14 @@ function planParams(totalM, startSoc) {
 async function analyseRoute(route, departMs, opts, startSoc, step, wxCache) {
   const samples = resample(route);
   step('Relief : ' + route.name, 0);
-  try { await addElevation(samples, n => step('Relief : ' + route.name + ' (' + n + ' lots)', 0)); }
+  try { await addElevation(samples, (n, info) => step('Relief : ' + route.name + ' (' + info + ')', 0)); }
   catch (e) { samples.forEach(s => s.alt = s.alt || 0); alertBox('Relief indisponible, tracé supposé plat. ' + e.message); }
   step('Météo sur le tracé : ' + route.name, 0);
   let wx = null;
-  try { wx = await weatherFor(samples, departMs, 8); } catch (e) { alertBox('Météo indisponible, 15 °C sans vent utilisés. ' + e.message); }
+  try { wx = await weatherFor(samples, departMs, 8, w => step('Météo sur le tracé : ' + route.name + ' (' + w + ')', 0)); } catch (e) { alertBox('Météo indisponible, 15 °C sans vent utilisés. ' + e.message); }
   step('Bornes le long de : ' + route.name, 0);
   let chargers = [];
-  try { chargers = placeChargers(await chargersAlong(samples), samples); }
+  try { chargers = placeChargers(await chargersAlong(samples, info => step('Bornes le long de : ' + route.name + ' (' + info + ')', 0)), samples); }
   catch (e) { alertBox('Bornes indisponibles : ' + e.message); }
   const pp = planParams(samples[samples.length - 1].d, startSoc);
   const an = { route, samples, wx, chargers, pp, departMs, opts, manualIds: null };
