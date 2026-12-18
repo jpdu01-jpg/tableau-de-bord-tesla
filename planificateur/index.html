@@ -84,7 +84,7 @@ summary{cursor:pointer;color:var(--mute);font-size:13.5px}
 </head>
 <body>
 <header>
-  <h1>Planificateur de trajet</h1>
+  <h1>Planificateur de trajet <span style="font-size:11px;font-weight:400;opacity:.55">version du 18/12 (3)</span></h1>
   <span class="car">Model Y Grande Autonomie Propulsion</span>
   <span class="spacer"></span>
   <span id="carStatus">Voiture non connectée</span>
@@ -129,10 +129,12 @@ summary{cursor:pointer;color:var(--mute);font-size:13.5px}
   </section>
 
   <section class="tab" id="tab-profile">
-    <p class="hint" style="margin-top:0">L'application compare votre consommation réelle (compteur kilométrique et énergie consommée, lus via Teslemetry) à la référence du Model Y Propulsion Grande Autonomie à la même température, puis ajuste ses prévisions.</p>
+    <p class="hint" style="margin-top:0">L'application compare votre consommation réelle (trajets enregistrés par le tableau de bord Tesla, et relevés du compteur et de l'énergie consommée via Teslemetry) à la référence du Model Y Propulsion Grande Autonomie à la même température, puis ajuste ses prévisions.</p>
     <div class="big" id="pfBig">—</div>
     <div id="pfText" class="hint"></div>
     <label class="chk"><input type="checkbox" id="applyPf" checked> Appliquer mon profil aux calculs</label>
+    <div class="inline" style="gap:8px;margin-top:6px;align-items:center"><button class="btn small" id="pfDashSync">Relire les trajets du tableau de bord</button></div>
+    <p class="hint" id="pfDash" style="margin:4px 0 0"></p>
     <div class="inline" style="gap:8px;margin-top:6px"><button class="btn small" id="syncCar">Relever la voiture maintenant</button><label class="chk" style="margin:0"><input type="checkbox" id="autoSync" checked> toutes les 10 min</label></div>
     <h2>Ajouter un trajet relevé sur l'écran de la voiture</h2>
     <div class="row3">
@@ -725,10 +727,49 @@ function recordSnapshot(c) {
   while (snaps.length > 400) snaps.shift();
   LS.set('snaps', snaps);
 }
+/* Trajets enregistrés par le tableau de bord Tesla. Même adresse que lui (jpdu01-jpg.github.io) : son historique
+   (stockage local « historique ») est lisible ici, et sa sauvegarde en ligne (Worker « sauvegarde-trajets ») aussi,
+   avec l'adresse et le mot de passe déjà saisis dans le tableau de bord. Énergie = puissance batterie intégrée. */
+let dashOnline = LS.get('dashOnline', { t: 0, trips: [], deleted: [] });
+const dashLocal = () => { try { return JSON.parse(localStorage.getItem('historique') || '[]'); } catch (e) { return []; } };
+async function syncDashboardTrips() {
+  const url = (localStorage.getItem('sauvegarde-adresse') || '').replace(/\/+$/, ''), pwd = localStorage.getItem('sauvegarde-mdp');
+  if (!url || !pwd) return false;
+  const get = path => fetchJSON(url + path, { headers: { Authorization: 'Bearer ' + pwd } }, 'Sauvegarde du tableau de bord', 20000);
+  const [trips, deleted] = await Promise.all([get('/trajets'), get('/supprimes').catch(() => [])]);
+  dashOnline = { t: Date.now(), trips: Array.isArray(trips) ? trips : [], deleted: Array.isArray(deleted) ? deleted : [] };
+  LS.set('dashOnline', dashOnline);
+  return true;
+}
+function dashboardTrips() {
+  const byStart = new Map();
+  for (const t of dashOnline.trips.concat(dashLocal())) if (t && t.debut != null) {
+    const prev = byStart.get(t.debut);
+    if (!prev || (t.fin || 0) > (prev.fin || 0)) byStart.set(t.debut, t);
+  }
+  const deleted = new Set(dashOnline.deleted);
+  return [...byStart.values()].filter(t => !deleted.has(t.debut));
+}
 function learningSamples() {
-  const snaps = LS.get('snaps', []), out = [];
+  const out = [];
+  // Trajets du tableau de bord : comparés au modèle à la même vitesse moyenne, température et vent de face.
+  const trips = [];
+  for (const t of dashboardTrips()) {
+    const km = t.distanceKm, kwh = t.energieKwh, h = (t.fin - t.debut) / 3.6e6;
+    if (!(km >= 5) || !(kwh > 0) || !(h > 0)) continue;
+    const temp = t.kmTemp > 0 ? t.sommeTemp / t.kmTemp : null;
+    const headMs = t.kmVent > 0 ? t.sommeVentFace / t.kmVent / 3.6 : 0;
+    const speed = Math.max(15, Math.min(140, km / h));
+    const ref = M.segmentEnergy({ distM: km * 1000, speedKmh: speed, grade: 0, tempC: temp == null ? 15 : temp, headwindMs: headMs }, {}).kWh * 1000 / km;
+    const whkm = kwh * 1000 / km;
+    trips.push({ source: 'tableau de bord', t: t.fin, km, whkm, temp, ratio: whkm / ref, from: t.debut, to: t.fin });
+    out.push(trips[trips.length - 1]);
+  }
+  // Relevés de la voiture (compteur + énergie), sauf les périodes déjà couvertes par un trajet du tableau de bord.
+  const snaps = LS.get('snaps', []);
   for (let i = 1; i < snaps.length; i++) {
     const a = snaps[i - 1], b = snaps[i];
+    if (trips.some(x => x.from < b.t && x.to > a.t)) continue;
     const km = b.odoKm - a.odoKm, kwh = b.lifeKWh - a.lifeKWh;
     if (km < 3 || km > 3000 || kwh <= 0) continue;
     const hours = (b.t - a.t) / 3.6e6;
@@ -753,9 +794,13 @@ function renderProfile() {
   $('pfBig').textContent = p.n ? (pct >= 0 ? '+' : '') + pct + ' %' : 'Profil de référence';
   $('pfText').textContent = p.n
     ? `Votre consommation est ${pct >= 0 ? 'supérieure' : 'inférieure'} de ${Math.abs(pct)} % à la référence, sur ${Math.round(p.km)} km mesurés (${p.n} mesures). Le poids de vos mesures grandit avec les kilomètres.`
-    : 'Aucune mesure pour l’instant. Les relevés de la voiture (compteur + énergie consommée) s’accumulent à chaque ouverture de la page et toutes les 10 minutes tant qu’elle reste ouverte. Vous pouvez aussi saisir un trajet affiché sur l’écran de la voiture.';
+    : 'Aucune mesure pour l’instant. Les trajets enregistrés par le tableau de bord Tesla sont repris automatiquement. Les relevés de la voiture (compteur + énergie consommée) s’accumulent à chaque ouverture de la page et toutes les 10 minutes tant qu’elle reste ouverte. Vous pouvez aussi saisir un trajet affiché sur l’écran de la voiture.';
   const rows = p.samples.slice(0, 40).map(s => `<tr><td>${esc(new Date(s.t).toLocaleDateString('fr-FR'))}</td><td>${esc(s.source)}</td><td class="n">${s.km.toFixed(0)}</td><td class="n">${s.whkm.toFixed(0)}</td><td class="n">${s.temp != null ? s.temp.toFixed(0) : '—'}</td><td class="n">${((s.ratio - 1) * 100).toFixed(0)} %</td></tr>`);
   $('pfTable').innerHTML = rows.length ? `<table><thead><tr><th>Date</th><th>Source</th><th class="n">km</th><th class="n">Wh/km</th><th class="n">°C</th><th class="n">Écart</th></tr></thead><tbody>${rows.join('')}</tbody></table>` : '<p class="hint">—</p>';
+  const nDash = p.samples.filter(x => x.source === 'tableau de bord').length;
+  $('pfDash').textContent = dashOnline.t || dashLocal().length
+    ? `Tableau de bord Tesla : ${nDash} trajet(s) retenu(s)${dashOnline.t ? ', sauvegarde en ligne lue le ' + new Date(dashOnline.t).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' }) : ''}.`
+    : 'Tableau de bord Tesla : aucun trajet trouvé dans ce navigateur, et sa sauvegarde en ligne n’est pas réglée ici (ouvrez une fois le tableau de bord dans ce navigateur et réglez sa sauvegarde).';
   $('pfJson').value = JSON.stringify({ snaps: LS.get('snaps', []), manual: LS.get('manual', []) });
 }
 function renderVerification() {
@@ -1308,18 +1353,21 @@ function renderResults(keepView) {
         <div class="kpi"><b class="${socCls}">${s.arriveSoc != null ? Math.round(s.arriveSoc) + ' %' : '—'}</b><span>à l'arrivée</span></div>
       </div>
       <div class="hint" style="margin:0">Conduite ${fmtDur(s.driveMin)}${s.delayMin > 2 ? ` dont <span class="warn">${fmtDur(s.delayMin)} de trafic</span>` : ''} · ${s.kWh.toFixed(1)} kWh · ${Math.round(r.energy.tempMin)} à ${Math.round(r.energy.tempMax)} °C${r.energy.rainMax > 0.3 ? ' · pluie' : ''}${Math.abs(r.energy.headAvg) > 1.5 ? (r.energy.headAvg > 0 ? ' · vent de face' : ' · vent arrière') : ''}</div>
-      ${!r.plan ? '<p class="bad">Aucun enchaînement de bornes possible avec ces réglages. Essayez d’autoriser les autres bornes rapides (Réglages) ou d’augmenter la charge maxi.</p>' : ''}
+      ${!r.plan ? (r.chargers.length ? '<p class="bad">Aucun enchaînement de bornes possible avec ces réglages. Essayez d’autoriser les autres bornes rapides (Réglages) ou d’augmenter la charge maxi.</p>' : '<p class="bad">Les bornes n’ont pas pu être chargées (serveurs OpenStreetMap surchargés) : relancez le calcul dans quelques minutes. Les zones déjà obtenues sont gardées.</p>') : ''}
       ${r.plan && r.plan.manual && !r.plan.feasible ? '<p class="bad">Avec ces arrêts, la batterie se vide avant d’arriver. Ajoutez ou rapprochez un arrêt.</p>' : r.plan && r.plan.manual && r.plan.warnings.length ? '<p class="warn">Attention : la réserve minimale n’est pas respectée sur au moins une étape.</p>' : ''}
       ${r.plan && r.plan.usedTier3 ? '<p class="warn">Ce trajet nécessite une borne hors réseaux Tesla / Electra / partenaires.</p>' : ''}
       ${i === sel && r.plan ? renderStops(r) : ''}
       ${i === sel ? renderEditTools(r) : ''}
+      ${i === sel && r.plan ? renderSendTrip(r) : ''}
+      ${i === sel ? renderAllChargers(r) : ''}
     </div>`;
   });
-  html += `<button class="btn small" id="sendDest" style="margin-top:6px">Envoyer la destination à la voiture</button><p class="hint">Envoie l’arrivée à la navigation de la voiture via Teslemetry (consomme des crédits Teslemetry). La voiture préchauffera la batterie avant un Superchargeur.</p>`;
+  html += `<button class="btn small" id="sendDest" style="margin-top:6px">Envoyer seulement la destination</button><p class="hint">Envoie l’arrivée (sans les arrêts) à la navigation de la voiture via Teslemetry (consomme des crédits Teslemetry). La voiture préchauffera la batterie avant un Superchargeur.</p>`;
   $('results').innerHTML = html;
   $('results').querySelectorAll('.card').forEach(c => c.onclick = e => { if (e.target.closest('button')) return; if (currentPlan.sel !== +c.dataset.i) { currentPlan.sel = +c.dataset.i; currentPlan.editing = null; renderResults(); } });
   $('results').querySelectorAll('[data-send]').forEach(btn => btn.onclick = () => sendToCar(+btn.dataset.lat, +btn.dataset.lon, btn));
   $('sendDest').onclick = e => sendToCar(places.to.lat, places.to.lon, e.target);
+  $('results').querySelectorAll('[data-sendtrip]').forEach(btn => btn.onclick = () => sendTripToCar(currentPlan.results[currentPlan.sel], btn));
   $('results').querySelectorAll('[data-act]').forEach(btn => btn.onclick = () => editAction(btn.dataset.act, btn.dataset.k, btn.dataset.id));
   drawChart();
   map.invalidateSize();
@@ -1338,6 +1386,33 @@ function renderStops(r) {
       <div style="text-align:right"><b>${fmtDur(st.chargeMin)}</b></div></li>`;
   }).join('');
   return `<ul class="stops">${items || (r.plan.manual && !r.plan.feasible ? '' : '<li><span></span><span class="ok">Aucune recharge nécessaire</span><span></span></li>')}</ul>`;
+}
+// Batterie estimée en arrivant au point d (m), avec les arrêts retenus avant lui.
+function socAt(r, d) {
+  const cap = M.CAR.usableKWh;
+  let soc = r.pp.startSoc, lastE = 0;
+  for (const st of (r.plan ? r.plan.stops : [])) {
+    if (st.charger.d >= d) break;
+    const e = M.energyAt(r.energy.cum, st.charger.d);
+    soc = st.departSoc; lastE = e;
+  }
+  return soc - (M.energyAt(r.energy.cum, d) - lastE) / cap * 100;
+}
+// Toutes les bornes rapides retenues le long du tracé, avec la batterie estimée à leur passage.
+function renderAllChargers(r) {
+  const chosen = new Set(r.plan ? r.plan.stops.map(s => s.charger.id) : []);
+  const list = r.chargers.filter(c => chosen.has(c.id) || c.tier === 1 || (c.tier === 2 && $('useT2').checked) || (c.tier === 3 && $('useT3').checked)).sort((a, b) => a.d - b.d);
+  const counts = [1, 2, 3].map(t => list.filter(c => c.tier === t).length);
+  const items = list.map(c => {
+    const soc = socAt(r, c.d), isStop = chosen.has(c.id);
+    const cls = soc <= 0 ? 'bad' : soc < r.pp.minArriveCharger ? 'warn' : '';
+    return `<li><span class="dot tier${c.tier}"></span><div><b>${esc(c.name)}</b> <span class="badge">${esc(c.net)} · ${Math.round(c.powerKW)} kW${c.stalls ? ' · ' + c.stalls + ' points' : ''}</span>${isStop ? ' <span class="badge" style="color:var(--ink)">arrêt prévu</span>' : ''}<br>
+      <span class="hint">km ${(c.d / 1000).toFixed(0)} · vers ${fmtTime(r.sum.timeAt(c.d))} · batterie <span class="${cls}">${Math.round(soc)} %</span>${c.offsetM > 600 ? ' · à ' + (c.offsetM / 1000).toFixed(1) + ' km du tracé' : ''}</span></div>
+      <div style="display:flex;flex-direction:column;gap:4px">${isStop ? '' : `<button class="btn small" data-act="add" data-k="" data-id="${esc(c.id)}">+ Arrêt</button>`}<button class="btn small" data-send="1" data-lat="${c.lat}" data-lon="${c.lon}">Envoyer</button></div></li>`;
+  }).join('');
+  return `<details class="allch" open><summary>Bornes sur le trajet : ${list.length} (${counts[0]} Tesla / Electra, ${counts[1]} partenaires${counts[2] ? ', ' + counts[2] + ' autres' : ''})</summary>
+    <p class="hint" style="margin:4px 0">Bornes rapides à moins de 3 km du tracé (OpenStreetMap). La batterie indiquée est celle estimée en y arrivant avec les arrêts prévus avant. La disponibilité en temps réel des places n’est pas publiée par Tesla ni Electra pour un trajet : vérifiez-la dans la voiture ou l’app.</p>
+    ${list.length ? `<ul class="stops" style="max-height:340px;overflow:auto">${items}</ul>` : '<p class="hint">Aucune borne trouvée.</p>'}</details>`;
 }
 function candidateChargers(r) {
   const chosen = new Set(r.plan ? r.plan.stops.map(s => s.charger.id) : []);
@@ -1400,7 +1475,7 @@ function drawMap(keepView) {
     if (chosen.has(c.id)) continue;
     const allowed = c.tier === 1 || (c.tier === 2 && $('useT2').checked) || (c.tier === 3 && $('useT3').checked);
     if (!allowed) continue;
-    const m = L.circleMarker([c.lat, c.lon], { radius: 5, color: TIER_COL[c.tier], weight: 1, fillOpacity: 0.5 }).addTo(layers.chargers);
+    const m = L.circleMarker([c.lat, c.lon], { radius: 6.5, color: '#fff', weight: 1.5, fillColor: TIER_COL[c.tier], fillOpacity: 0.9 }).addTo(layers.chargers);
     m.bindTooltip(`${c.name} · ${c.net} · ${Math.round(c.powerKW)} kW · km ${(c.d / 1000).toFixed(0)}`);
     m.on('click', () => {
       const box = document.createElement('div');
@@ -1464,11 +1539,40 @@ function drawChart() {
   svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
   svg.innerHTML = grid + `<path d="${area}" fill="#3a4950" opacity=".7"/>` + reserve + `<path d="${path}" fill="none" stroke="#3d9bff" stroke-width="2.5"/>` + marks;
 }
+/* Envoi à la navigation de la voiture. Champ « order » de navigation_gps_request (Tesla) :
+   1 = remplace le trajet (nouvelle destination), 2 = ajoute comme prochain arrêt, 3 = ajoute comme dernier arrêt.
+   Trajet complet : destination d'abord (1), puis les arrêts du dernier au premier comme « prochain arrêt » (2),
+   pour obtenir l'ordre arrêt 1 → arrêt 2 → … → destination. */
+function renderSendTrip(r) {
+  const n = r.plan.stops.length;
+  return `<div style="margin-top:8px"><button class="btn" data-sendtrip="1">Envoyer le trajet${n ? ' et ses ' + n + ' arrêt' + (n > 1 ? 's' : '') : ''} à la Tesla</button>
+    <p class="hint" style="margin:4px 0 0">Remplace la navigation en cours par : ${r.plan.stops.map((s, k) => (k + 1) + '. ' + esc(s.charger.name)).concat(['arrivée']).join(' → ')}.</p></div>`;
+}
+async function sendTripToCar(r, btn) {
+  if (!$('tmToken').value.trim() || !$('tmVin').value) { showTab('settings'); return; }
+  const vin = encodeURIComponent($('tmVin').value);
+  const steps = [{ lat: places.to.lat, lon: places.to.lon, order: 1, label: 'destination' }]
+    .concat(r.plan.stops.slice().reverse().map((s, i, arr) => ({ lat: s.charger.lat, lon: s.charger.lon, order: 2, label: 'arrêt ' + (arr.length - i) })));
+  btn.disabled = true; const t = btn.textContent;
+  let k = 0;
+  try {
+    for (; k < steps.length; k++) {
+      btn.textContent = 'Envoi ' + (k + 1) + '/' + steps.length + '…';
+      await tmPost(`/api/1/vehicles/${vin}/command/navigation_gps_request`, { lat: steps[k].lat, lon: steps[k].lon, order: steps[k].order });
+      if (k < steps.length - 1) await sleep(1500); // laisse la voiture enregistrer l'étape précédente
+    }
+    btn.textContent = 'Trajet envoyé ✓';
+  } catch (e) {
+    btn.textContent = 'Échec';
+    alertBox('Envoi à la voiture interrompu (' + steps[k].label + ') : ' + e.message + (k ? ' Les étapes déjà envoyées sont dans la voiture.' : ''));
+  }
+  setTimeout(() => { btn.textContent = t; btn.disabled = false; }, 5000);
+}
 async function sendToCar(lat, lon, btn) {
   if (!$('tmToken').value.trim() || !$('tmVin').value) { showTab('settings'); return; }
   btn.disabled = true; const t = btn.textContent; btn.textContent = 'Envoi…';
   try {
-    await tmPost(`/api/1/vehicles/${encodeURIComponent($('tmVin').value)}/command/navigation_gps_request`, { lat, lon, order: 0 });
+    await tmPost(`/api/1/vehicles/${encodeURIComponent($('tmVin').value)}/command/navigation_gps_request`, { lat, lon, order: 1 });
     btn.textContent = 'Envoyé ✓';
   } catch (e) { btn.textContent = 'Échec'; btn.title = e.message; }
   setTimeout(() => { btn.textContent = t; btn.disabled = false; }, 4000);
@@ -1515,6 +1619,8 @@ const now = new Date(Date.now() + 15 * 60000);
 $('date').value = localDate(now); $('time').value = pad(now.getHours()) + ':' + pad(Math.floor(now.getMinutes() / 5) * 5);
 loadSettings();
 renderProfile(); renderVerification();
+if (Date.now() - dashOnline.t > 3600e3) syncDashboardTrips().then(ok => { if (ok) renderProfile(); }).catch(e => { $('pfDash').textContent = 'Tableau de bord Tesla : ' + e.message; });
+$('pfDashSync').onclick = () => { $('pfDash').textContent = 'Lecture…'; syncDashboardTrips().then(ok => { renderProfile(); if (!ok) $('pfDash').textContent += ''; }).catch(e => { $('pfDash').textContent = 'Tableau de bord Tesla : ' + e.message; }); };
 if ($('tmToken').value.trim() && $('tmVin').value) readCar().then(renderProfile).catch(() => { $('carStatus').textContent = 'Voiture injoignable'; });
 setInterval(() => { if ($('autoSync').checked && $('tmToken').value.trim() && $('tmVin').value) readCar().then(renderProfile).catch(() => { }); }, 10 * 60000);
 }
