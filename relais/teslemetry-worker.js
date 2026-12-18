@@ -6,14 +6,20 @@
 // Sécurité :
 //   - le relais ne contient AUCUN secret : le jeton Teslemetry reste dans l'app (stockage local du téléphone) et
 //     voyage dans la requête, comme si l'app appelait Teslemetry directement ;
-//   - seules les pages de l'app sont acceptées (ORIGINES) et seules 3 adresses en lecture sont relayées (CHEMINS) :
-//     impossible de s'en servir pour envoyer des commandes à la voiture.
+//   - seules les pages de l'app sont acceptées (ORIGINES) et seules quelques adresses sont relayées :
+//     la lecture (CHEMINS) et, pour le planificateur de trajet, une seule commande : envoyer une destination au
+//     GPS de la voiture (COMMANDES). Impossible d'ouvrir, de déverrouiller ou de piloter la voiture par ce relais.
 
 const ORIGINES = ['https://jpdu01-jpg.github.io', 'http://localhost:8173'];
 const CHEMINS = [
   /^\/api\/metadata$/, // liste des véhicules
   /^\/api\/config\/[A-HJ-NPR-Z0-9]{17}$/, // configuration de streaming (VIN : 17 caractères)
   /^\/sse\/[A-HJ-NPR-Z0-9]{17}$/, // flux temps réel
+  /^\/api\/1\/products$/, // planificateur : liste des véhicules
+  /^\/api\/1\/vehicles\/[A-HJ-NPR-Z0-9]{17}\/telemetry$/, // planificateur : télémétrie en cache (gratuit)
+];
+const COMMANDES = [
+  /^\/api\/1\/vehicles\/[A-HJ-NPR-Z0-9]{17}\/command\/navigation_gps_request$/, // planificateur : destination GPS
 ];
 
 export default {
@@ -23,16 +29,22 @@ export default {
     const cors = { 'Access-Control-Allow-Origin': origine, Vary: 'Origin' };
 
     if (requete.method === 'OPTIONS') {
-      return new Response(null, { status: 204, headers: { ...cors, 'Access-Control-Allow-Methods': 'GET', 'Access-Control-Max-Age': '86400' } });
+      return new Response(null, {
+        status: 204,
+        headers: { ...cors, 'Access-Control-Allow-Methods': 'GET, POST', 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Max-Age': '86400' },
+      });
     }
-    if (requete.method !== 'GET') return new Response('Méthode refusée', { status: 405, headers: cors });
-
     const url = new URL(requete.url);
-    if (!CHEMINS.some((c) => c.test(url.pathname))) return new Response('Adresse refusée', { status: 404, headers: cors });
+    const autorises = requete.method === 'GET' ? CHEMINS : requete.method === 'POST' ? COMMANDES : null;
+    if (!autorises) return new Response('Méthode refusée', { status: 405, headers: cors });
+    if (!autorises.some((c) => c.test(url.pathname))) return new Response('Adresse refusée', { status: 404, headers: cors });
 
-    const reponse = await fetch(`https://api.teslemetry.com${url.pathname}${url.search}`, {
-      headers: { Accept: requete.headers.get('Accept') || '*/*' },
-    });
+    const options = { method: requete.method, headers: { Accept: requete.headers.get('Accept') || '*/*' } };
+    if (requete.method === 'POST') {
+      options.headers['Content-Type'] = 'application/json';
+      options.body = await requete.text();
+    }
+    const reponse = await fetch(`https://api.teslemetry.com${url.pathname}${url.search}`, options);
     // Le corps est transmis au fil de l'eau : le flux temps réel (SSE) reste ouvert pendant tout le trajet.
     const entetes = new Headers(reponse.headers);
     for (const [nom, valeur] of Object.entries(cors)) entetes.set(nom, valeur);

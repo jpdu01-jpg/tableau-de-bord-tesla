@@ -155,9 +155,11 @@ summary{cursor:pointer;color:var(--mute);font-size:13.5px}
     <h2 style="margin-top:0">Connexion Teslemetry</h2>
     <label for="tmToken">Jeton d'accès Teslemetry</label>
     <input id="tmToken" type="password" autocomplete="off" placeholder="Collez votre jeton (teslemetry.com › Console › Access token)">
+    <label for="tmRelay">Adresse du relais Teslemetry (Cloudflare)</label>
+    <input id="tmRelay" type="url" autocomplete="off" placeholder="https://relais-teslemetry.….workers.dev (le même que le tableau de bord)">
     <label for="tmVin">Véhicule (VIN)</label>
     <div class="inline"><select id="tmVin"><option value="">—</option></select><button class="btn small" id="tmTest">Connecter</button></div>
-    <p class="hint">Le jeton reste dans ce navigateur. Les lectures utilisent la télémétrie en cache (gratuite, ne réveille pas la voiture).</p>
+    <p class="hint">Le jeton reste dans ce navigateur. Le relais est nécessaire sur la page en ligne, car Teslemetry bloque les appels directs des pages web. Si le tableau de bord est déjà réglé dans ce navigateur, jeton et relais sont repris automatiquement. Les lectures utilisent la télémétrie en cache (gratuite, ne réveille pas la voiture).</p>
 
     <h2>Trafic prévu (recommandé)</h2>
     <label for="ttKey">Clé API TomTom</label>
@@ -527,13 +529,16 @@ async function fetchJSON(url, opts, label) {
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 /* ---------- Réglages ---------- */
-const FIELDS = ['soc', 'passengers', 'luggage', 'vmax', 'tmToken', 'ttKey', 'minC', 'minD', 'maxC', 'overhead', 'useT2', 'useT3', 'pen2', 'pen3', 'wheels', 'tyres', 'setpoint', 'applyPf', 'autoSync'];
+const FIELDS = ['soc', 'passengers', 'luggage', 'vmax', 'tmToken', 'tmRelay', 'ttKey', 'minC', 'minD', 'maxC', 'overhead', 'useT2', 'useT3', 'pen2', 'pen3', 'wheels', 'tyres', 'setpoint', 'applyPf', 'autoSync'];
 function loadSettings() {
   const s = LS.get('settings', {});
   for (const f of FIELDS) {
     const el = $(f); if (!el || !(f in s)) continue;
     if (el.type === 'checkbox') el.checked = !!s[f]; else el.value = s[f];
   }
+  // Même adresse que le tableau de bord : on reprend son jeton et son relais s'ils y sont déjà enregistrés.
+  if (!$('tmToken').value && localStorage.getItem('teslemetry-jeton')) $('tmToken').value = localStorage.getItem('teslemetry-jeton');
+  if (!$('tmRelay').value && localStorage.getItem('teslemetry-relais')) $('tmRelay').value = localStorage.getItem('teslemetry-relais');
   if (s.vin) { const o = document.createElement('option'); o.value = s.vin; o.textContent = s.vin; $('tmVin').appendChild(o); $('tmVin').value = s.vin; }
   if (s.from) setPlace('from', s.from);
   if (s.to) setPlace('to', s.to);
@@ -629,11 +634,20 @@ function setupAutocomplete(which) {
 }
 
 /* ---------- Teslemetry ---------- */
+// Teslemetry refuse les appels venant d'une page web (pas de CORS) : on passe par le relais Cloudflare du
+// tableau de bord (relais/teslemetry-worker.js). Le relais ne transmet pas l'en-tête d'autorisation : le jeton
+// voyage alors dans l'adresse (« ?token= »), comme dans le tableau de bord.
 const TM = 'https://api.teslemetry.com';
-function tmHeaders() { return { Authorization: 'Bearer ' + $('tmToken').value.trim() }; }
-async function tmGet(path) { return fetchJSON(TM + path, { headers: tmHeaders() }, 'Teslemetry'); }
+const tmRelay = () => $('tmRelay').value.trim().replace(/\/+$/, '');
+function tmRequest(path, opts) {
+  const relay = tmRelay(), token = $('tmToken').value.trim();
+  const url = relay ? relay + path + (path.includes('?') ? '&' : '?') + 'token=' + encodeURIComponent(token) : TM + path;
+  const headers = Object.assign({}, opts.headers, relay ? {} : { Authorization: 'Bearer ' + token });
+  return fetchJSON(url, Object.assign({}, opts, { headers }), relay ? 'Relais Teslemetry' : 'Teslemetry (sans relais)');
+}
+async function tmGet(path) { return tmRequest(path, {}); }
 async function tmPost(path, body) {
-  return fetchJSON(TM + path, { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, tmHeaders()), body: JSON.stringify(body || {}) }, 'Teslemetry');
+  return tmRequest(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
 }
 const MI = 1.609344;
 let carData = null;
