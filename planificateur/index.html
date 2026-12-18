@@ -84,7 +84,7 @@ summary{cursor:pointer;color:var(--mute);font-size:13.5px}
 </head>
 <body>
 <header>
-  <h1>Planificateur de trajet <span style="font-size:11px;font-weight:400;opacity:.55">version du 18/12 (3)</span></h1>
+  <h1>Planificateur de trajet <span style="font-size:11px;font-weight:400;opacity:.55">version du 18/12 (4)</span></h1>
   <span class="car">Model Y Grande Autonomie Propulsion</span>
   <span class="spacer"></span>
   <span id="carStatus">Voiture non connectée</span>
@@ -180,7 +180,7 @@ summary{cursor:pointer;color:var(--mute);font-size:13.5px}
     <label>Réseaux</label>
     <label class="chk"><input type="checkbox" checked disabled> <span class="dot tier1"></span> Superchargeurs Tesla et Electra (prioritaires)</label>
     <label class="chk"><input type="checkbox" id="useT2" checked> <span class="dot tier2"></span> Partenaires Electra : Ionity, Fastned, Atlante</label>
-    <label class="chk"><input type="checkbox" id="useT3"> <span class="dot tier3"></span> Autres bornes rapides (seulement si nécessaire)</label>
+    <label class="chk"><input type="checkbox" id="useT3"> <span class="dot tier3"></span> Autres bornes rapides (seulement si nécessaire ; recherche plus lente dans OpenStreetMap)</label>
     <div class="row">
       <div><label for="pen2">Pénalité partenaires (min)</label><input type="number" id="pen2" value="12" min="0" max="60"></div>
       <div><label for="pen3">Pénalité autres (min)</label><input type="number" id="pen3" value="45" min="0" max="180"></div>
@@ -1114,9 +1114,7 @@ function classify(tags) {
   if (tier === 3) { net = tags.operator || tags.network || tags.brand || 'Borne rapide'; if (kw < 100) return null; }
   return { net, tier, kw };
 }
-/* Les bornes sont demandées par carreaux de 0,1° (~10 km), gardés 7 jours dans le navigateur : les itinéraires
-   alternatifs et les nouveaux calculs réutilisent les carreaux déjà connus. Petites requêtes, plusieurs serveurs,
-   nouvel essai : une panne d'Overpass ne fait perdre que les carreaux concernés. */
+/* Overpass : carreaux de 0,1° (~10 km), gardés 7 jours dans le navigateur, plusieurs serveurs et nouvel essai. */
 const TILE = 0.1, TILE_TTL = 7 * 864e5, TILE_BATCH = 40;
 const tileKey = (i, j) => i + ':' + j;
 async function overpass(q, wait) {
@@ -1130,6 +1128,32 @@ async function overpass(q, wait) {
   }
   throw lastErr;
 }
+/* Bornes en France : liste pré-calculée publiée avec le tableau de bord (data/bornes.json, base nationale IRVE,
+   Superchargeurs Tesla, Electra, Ionity, Atlante), lue en une fois et gardée par le navigateur : instantané.
+   Overpass (OpenStreetMap) ne sert plus que pour les zones hors de France, ou pour les « autres bornes rapides »
+   si elles sont autorisées dans les Réglages. */
+const NETS = { tesla: ['Superchargeur Tesla', 1], electra: ['Electra', 1], ionity: ['Ionity', 2], atlante: ['Atlante', 2], fastned: ['Fastned', 2] };
+let frList = null;
+async function frenchChargers() {
+  if (frList) return frList;
+  const j = await fetchJSON(new URL('../data/bornes.json', location.href).href, null, 'Liste des bornes', 20000);
+  frList = j.filter(x => NETS[x.reseau]).map(x => ({
+    id: x.reseau + '/' + x.lat + ',' + x.lon, lat: x.lat, lon: x.lon,
+    name: String(x.nom || '').replace(/,? ?France$/, '') || NETS[x.reseau][0], net: NETS[x.reseau][0], tier: NETS[x.reseau][1],
+    powerKW: x.kw || 150, stalls: x.pdc || null,
+  }));
+  return frList;
+}
+// Contour simplifié de la France métropolitaine (lon, lat) : les carreaux dont le centre est dedans sont couverts par la liste.
+const FRANCE = [[2.54, 51.09], [2.9, 50.7], [3.7, 50.35], [4.2, 49.95], [4.85, 50.15], [5.8, 49.55], [6.4, 49.47], [7.0, 49.15], [8.2, 48.97], [7.6, 47.58], [6.95, 47.45], [6.1, 46.6], [5.97, 46.2], [6.8, 46.4], [7.0, 45.9], [6.6, 45.1], [7.1, 44.7], [6.9, 44.3], [7.6, 43.8], [6.5, 43.0], [4.5, 43.3], [3.2, 42.9], [3.1, 42.45], [1.7, 42.5], [0.7, 42.8], [-0.3, 42.8], [-1.8, 43.35], [-1.5, 44.5], [-1.2, 46.2], [-2.3, 47.1], [-4.8, 47.9], [-4.8, 48.6], [-3.5, 48.9], [-1.9, 48.7], [-1.6, 49.7], [0.1, 49.5], [1.4, 50.1], [1.6, 50.9]];
+function inFrance(lat, lon) {
+  let inside = false;
+  for (let i = 0, j = FRANCE.length - 1; i < FRANCE.length; j = i++) {
+    const [xi, yi] = FRANCE[i], [xj, yj] = FRANCE[j];
+    if ((yi > lat) !== (yj > lat) && lon < (xj - xi) * (lat - yi) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
 async function chargersAlong(samples, progress) {
   // carreaux à moins de 3 km du tracé
   const need = new Set();
@@ -1137,43 +1161,55 @@ async function chargersAlong(samples, progress) {
     const dLat = 0.03, dLon = 0.03 / Math.max(0.2, Math.cos(rad(s.lat)));
     for (const la of [s.lat - dLat, s.lat, s.lat + dLat]) for (const lo of [s.lon - dLon, s.lon, s.lon + dLon]) need.add(tileKey(Math.floor(la / TILE), Math.floor(lo / TILE)));
   }
-  const store = LS.get('chargerTiles', {});
-  const now = Date.now();
-  for (const k in store) if (now - store[k].t > TILE_TTL) delete store[k];
-  const todo = [...need].filter(k => !store[k]);
-  const batches = [];
-  for (let i = 0; i < todo.length; i += TILE_BATCH) batches.push(todo.slice(i, i + TILE_BATCH));
-  let failed = 0, lastErr = null;
-  for (let n = 0; n < batches.length; n++) {
-    progress(n + '/' + batches.length + ' zones');
-    const boxes = batches[n].map(k => {
-      const [i, j] = k.split(':').map(Number);
-      return `nwr["amenity"="charging_station"](${(i * TILE).toFixed(1)},${(j * TILE).toFixed(1)},${((i + 1) * TILE).toFixed(1)},${((j + 1) * TILE).toFixed(1)});`;
-    }).join('');
-    let j;
-    try { j = await overpass(`[out:json][timeout:60];(${boxes});out center tags;`, w => progress(n + '/' + batches.length + ' zones, ' + w)); }
-    catch (e) { failed++; lastErr = e; continue; }
-    for (const k of batches[n]) store[k] = { t: now, c: [] };
-    for (const el of j.elements) {
-      const lat = el.lat != null ? el.lat : el.center && el.center.lat, lon = el.lon != null ? el.lon : el.center && el.center.lon;
-      if (lat == null) continue;
-      const c = classify(el.tags || {});
-      if (!c) continue;
-      const k = tileKey(Math.floor(lat / TILE), Math.floor(lon / TILE));
-      if (!store[k]) continue;
-      store[k].c.push({ id: el.type + '/' + el.id, lat, lon, name: (el.tags && (el.tags.name || el.tags['addr:city'])) || c.net, net: c.net, tier: c.tier, powerKW: c.kw, stalls: el.tags && +el.tags.capacity || null });
-    }
-    LS.set('chargerTiles', store);
-  }
-  progress(batches.length + '/' + batches.length + ' zones');
-  if (failed && failed === batches.length && ![...need].some(k => store[k])) throw lastErr;
-  if (failed) alertBox(`Bornes : ${failed} zone(s) sur ${batches.length} indisponible(s) (Overpass surchargé), certaines bornes peuvent manquer. Relancez le calcul dans quelques minutes. ${lastErr.message}`);
+  const tileIn = k => { const [i, j] = k.split(':').map(Number); return inFrance((i + 0.5) * TILE, (j + 0.5) * TILE); };
   const out = [];
-  for (const k of need) if (store[k]) out.push(...store[k].c);
-  // dédoublonnage (plusieurs points OSM pour une même station)
+  let listErr = null;
+  try {
+    let la0 = 90, la1 = -90, lo0 = 180, lo1 = -180;
+    for (const s of samples) { la0 = Math.min(la0, s.lat); la1 = Math.max(la1, s.lat); lo0 = Math.min(lo0, s.lon); lo1 = Math.max(lo1, s.lon); }
+    for (const c of await frenchChargers()) if (c.lat > la0 - 0.05 && c.lat < la1 + 0.05 && c.lon > lo0 - 0.07 && c.lon < lo1 + 0.07) out.push(c);
+  } catch (e) { listErr = e; }
+  // Overpass : zones hors de France, autres bornes rapides si autorisées, ou toutes les zones si la liste est indisponible
+  const others = $('useT3').checked;
+  const viaOverpass = [...need].filter(k => others || listErr || !tileIn(k));
+  if (viaOverpass.length) {
+    const store = LS.get('chargerTiles', {});
+    const now = Date.now();
+    for (const k in store) if (now - store[k].t > TILE_TTL) delete store[k];
+    const todo = viaOverpass.filter(k => !store[k]);
+    const batches = [];
+    for (let i = 0; i < todo.length; i += TILE_BATCH) batches.push(todo.slice(i, i + TILE_BATCH));
+    let failed = 0, lastErr = null;
+    for (let n = 0; n < batches.length; n++) {
+      progress('hors liste : ' + n + '/' + batches.length + ' zones');
+      const boxes = batches[n].map(k => {
+        const [i, j] = k.split(':').map(Number);
+        return `nwr["amenity"="charging_station"](${(i * TILE).toFixed(1)},${(j * TILE).toFixed(1)},${((i + 1) * TILE).toFixed(1)},${((j + 1) * TILE).toFixed(1)});`;
+      }).join('');
+      let j;
+      try { j = await overpass(`[out:json][timeout:60];(${boxes});out center tags;`, w => progress('hors liste : ' + n + '/' + batches.length + ' zones, ' + w)); }
+      catch (e) { failed++; lastErr = e; continue; }
+      for (const k of batches[n]) store[k] = { t: now, c: [] };
+      for (const el of j.elements) {
+        const lat = el.lat != null ? el.lat : el.center && el.center.lat, lon = el.lon != null ? el.lon : el.center && el.center.lon;
+        if (lat == null) continue;
+        const c = classify(el.tags || {});
+        if (!c) continue;
+        const k = tileKey(Math.floor(lat / TILE), Math.floor(lon / TILE));
+        if (!store[k]) continue;
+        store[k].c.push({ id: el.type + '/' + el.id, lat, lon, name: (el.tags && (el.tags.name || el.tags['addr:city'])) || c.net, net: c.net, tier: c.tier, powerKW: c.kw, stalls: el.tags && +el.tags.capacity || null });
+      }
+      LS.set('chargerTiles', store);
+    }
+    for (const k of viaOverpass) if (store[k]) out.push(...store[k].c.filter(c => listErr || !tileIn(k) || c.tier === 3 || c.net === 'Fastned'));
+    if (failed) alertBox(`Bornes hors de la liste : ${failed} zone(s) sur ${batches.length} indisponible(s) (OpenStreetMap surchargé), certaines bornes peuvent manquer. ${lastErr.message}`);
+    if (!out.length && (failed || listErr)) throw lastErr || listErr;
+  }
+  progress('terminé');
+  // dédoublonnage (même station dans la liste et dans OpenStreetMap, ou plusieurs points OSM)
   const uniq = [];
   for (const c of out.sort((a, b) => a.tier - b.tier || b.powerKW - a.powerKW)) {
-    if (!uniq.some(u => u.net === c.net && hav(u, c) < 200)) uniq.push(c);
+    if (!uniq.some(u => u.net === c.net && hav(u, c) < 250)) uniq.push(c);
   }
   return uniq;
 }
@@ -1353,7 +1389,7 @@ function renderResults(keepView) {
         <div class="kpi"><b class="${socCls}">${s.arriveSoc != null ? Math.round(s.arriveSoc) + ' %' : '—'}</b><span>à l'arrivée</span></div>
       </div>
       <div class="hint" style="margin:0">Conduite ${fmtDur(s.driveMin)}${s.delayMin > 2 ? ` dont <span class="warn">${fmtDur(s.delayMin)} de trafic</span>` : ''} · ${s.kWh.toFixed(1)} kWh · ${Math.round(r.energy.tempMin)} à ${Math.round(r.energy.tempMax)} °C${r.energy.rainMax > 0.3 ? ' · pluie' : ''}${Math.abs(r.energy.headAvg) > 1.5 ? (r.energy.headAvg > 0 ? ' · vent de face' : ' · vent arrière') : ''}</div>
-      ${!r.plan ? (r.chargers.length ? '<p class="bad">Aucun enchaînement de bornes possible avec ces réglages. Essayez d’autoriser les autres bornes rapides (Réglages) ou d’augmenter la charge maxi.</p>' : '<p class="bad">Les bornes n’ont pas pu être chargées (serveurs OpenStreetMap surchargés) : relancez le calcul dans quelques minutes. Les zones déjà obtenues sont gardées.</p>') : ''}
+      ${!r.plan ? (r.chargers.length ? '<p class="bad">Aucun enchaînement de bornes possible avec ces réglages. Essayez d’autoriser les autres bornes rapides (Réglages) ou d’augmenter la charge maxi.</p>' : '<p class="bad">Les bornes n’ont pas pu être chargées : relancez le calcul dans quelques minutes. Les zones déjà obtenues sont gardées.</p>') : ''}
       ${r.plan && r.plan.manual && !r.plan.feasible ? '<p class="bad">Avec ces arrêts, la batterie se vide avant d’arriver. Ajoutez ou rapprochez un arrêt.</p>' : r.plan && r.plan.manual && r.plan.warnings.length ? '<p class="warn">Attention : la réserve minimale n’est pas respectée sur au moins une étape.</p>' : ''}
       ${r.plan && r.plan.usedTier3 ? '<p class="warn">Ce trajet nécessite une borne hors réseaux Tesla / Electra / partenaires.</p>' : ''}
       ${i === sel && r.plan ? renderStops(r) : ''}
@@ -1411,7 +1447,7 @@ function renderAllChargers(r) {
       <div style="display:flex;flex-direction:column;gap:4px">${isStop ? '' : `<button class="btn small" data-act="add" data-k="" data-id="${esc(c.id)}">+ Arrêt</button>`}<button class="btn small" data-send="1" data-lat="${c.lat}" data-lon="${c.lon}">Envoyer</button></div></li>`;
   }).join('');
   return `<details class="allch" open><summary>Bornes sur le trajet : ${list.length} (${counts[0]} Tesla / Electra, ${counts[1]} partenaires${counts[2] ? ', ' + counts[2] + ' autres' : ''})</summary>
-    <p class="hint" style="margin:4px 0">Bornes rapides à moins de 3 km du tracé (OpenStreetMap). La batterie indiquée est celle estimée en y arrivant avec les arrêts prévus avant. La disponibilité en temps réel des places n’est pas publiée par Tesla ni Electra pour un trajet : vérifiez-la dans la voiture ou l’app.</p>
+    <p class="hint" style="margin:4px 0">Bornes rapides à moins de 3 km du tracé (base nationale IRVE en France, OpenStreetMap ailleurs). La batterie indiquée est celle estimée en y arrivant avec les arrêts prévus avant. La disponibilité en temps réel des places n’est pas publiée par Tesla ni Electra pour un trajet : vérifiez-la dans la voiture ou l’app.</p>
     ${list.length ? `<ul class="stops" style="max-height:340px;overflow:auto">${items}</ul>` : '<p class="hint">Aucune borne trouvée.</p>'}</details>`;
 }
 function candidateChargers(r) {
