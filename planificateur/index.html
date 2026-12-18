@@ -86,7 +86,7 @@ summary{cursor:pointer;color:var(--mute);font-size:13.5px}
 </head>
 <body>
 <header>
-  <h1>Planificateur de trajet <span style="font-size:11px;font-weight:400;opacity:.55">version du 18/12 (10)</span></h1>
+  <h1>Planificateur de trajet <span style="font-size:11px;font-weight:400;opacity:.55">version du 18/12 (11)</span></h1>
   <span class="car">Model Y Grande Autonomie Propulsion</span>
   <span class="spacer"></span>
   <span id="carStatus">Voiture non connectée</span>
@@ -173,7 +173,7 @@ summary{cursor:pointer;color:var(--mute);font-size:13.5px}
 
     <h2>Envoi de toutes les étapes à la Tesla</h2>
     <label for="gKey">Clé API Google Maps</label>
-    <input id="gKey" type="password" autocomplete="off" placeholder="Clé Google Cloud (Maps JavaScript API + Places API (New))">
+    <input id="gKey" type="password" autocomplete="off" placeholder="Clé Google Cloud (Maps JavaScript API + Places API (New) ou Geocoding API)">
     <p class="hint">La Tesla n'accepte une liste d'étapes que sous forme de lieux Google. Avec cette clé, le planificateur retrouve chaque borne dans Google et envoie tout le trajet d'un coup (8 étapes au plus). Sans clé, les étapes sont envoyées une par une. Restreignez la clé au site https://jpdu01-jpg.github.io/* dans Google Cloud.</p>
 
     <h2>Recharge</h2>
@@ -1669,7 +1669,29 @@ function loadGoogle() {
   });
   return gLoading;
 }
+// Secours : géocodage inverse (Geocoding API), quand la recherche de lieux (Places API (New)) est refusée par Google.
+// Donne l'identifiant Google de l'adresse du point, que la voiture accepte aussi comme étape.
+let placesDenied = false;
+async function googleGeocodePlace(pt) {
+  const { Geocoder } = await google.maps.importLibrary('geocoding');
+  const res = await new Geocoder().geocode({ location: { lat: pt.lat, lng: pt.lon } }).catch(e => {
+    throw new Error('Google refuse aussi le géocodage (' + (e && e.message || e) + '). Activez « Geocoding API » dans Google Cloud et ajoutez-la aux restrictions de la clé.');
+  });
+  const list = (res && res.results) || [];
+  const r = list.find(x => x.types.some(t => t === 'establishment' || t === 'point_of_interest')) || list.find(x => x.types.includes('street_address') || x.types.includes('premise')) || list[0];
+  if (!r) throw new Error('aucune adresse Google trouvée près de ' + (pt.name || pt.label || 'ce point'));
+  return { id: r.place_id, name: r.formatted_address };
+}
 async function googlePlace(pt, kind) {
+  if (placesDenied) return googleGeocodePlace(pt);
+  try { return await googlePlaceNew(pt, kind); }
+  catch (e) {
+    if (!/PERMISSION_DENIED|REQUEST_DENIED|not authorized|not activated/i.test(e && e.message || '')) throw e;
+    placesDenied = true; // Places API (New) refusée pour ce projet : on passe au géocodage pour toute la séance
+    return googleGeocodePlace(pt);
+  }
+}
+async function googlePlaceNew(pt, kind) {
   const { Place, SearchNearbyRankPreference } = await google.maps.importLibrary('places');
   const center = { lat: pt.lat, lng: pt.lon };
   const near = async (radius, types) => {
