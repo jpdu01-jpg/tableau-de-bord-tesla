@@ -84,7 +84,7 @@ summary{cursor:pointer;color:var(--mute);font-size:13.5px}
 </head>
 <body>
 <header>
-  <h1>Planificateur de trajet <span style="font-size:11px;font-weight:400;opacity:.55">version du 18/12 (4)</span></h1>
+  <h1>Planificateur de trajet <span style="font-size:11px;font-weight:400;opacity:.55">version du 18/12 (5)</span></h1>
   <span class="car">Model Y Grande Autonomie Propulsion</span>
   <span class="spacer"></span>
   <span id="carStatus">Voiture non connectée</span>
@@ -113,7 +113,7 @@ summary{cursor:pointer;color:var(--mute);font-size:13.5px}
     </div>
 
     <div class="row">
-      <div><label for="soc">Batterie au départ (%)</label><input type="number" id="soc" min="5" max="100" value="90"></div>
+      <div><label for="soc">Batterie au départ (%)</label><input type="number" id="soc" min="5" max="100" value="90"><div class="hint" id="socNote" style="margin:2px 0 0;font-size:11.5px"></div></div>
       <div><label for="passengers">Personnes à bord</label><input type="number" id="passengers" min="1" max="7" value="1"></div>
     </div>
     <div class="row">
@@ -689,7 +689,25 @@ async function readCar() {
       .bindTooltip('Ma Model Y').addTo(layers.car);
   }
   recordSnapshot(carData);
+  applyCarSoc(carData);
   return carData;
+}
+/* Batterie au départ : la valeur lue sur la voiture sert par défaut, mais une saisie manuelle n'est plus écrasée
+   (jusqu'au rechargement de la page ou au clic sur « reprendre la valeur de la voiture »). */
+let socManual = false, lastCarSoc = null;
+function socNote() {
+  const el = $('socNote'); if (!el) return;
+  if (lastCarSoc == null) { el.innerHTML = ''; return; }
+  el.innerHTML = socManual && +$('soc').value !== lastCarSoc
+    ? `Valeur saisie (voiture : ${lastCarSoc} %) · <a href="#" id="socReset">reprendre la valeur de la voiture</a>`
+    : `Lue sur la voiture : ${lastCarSoc} %`;
+  const a = $('socReset'); if (a) a.onclick = e => { e.preventDefault(); socManual = false; $('soc').value = lastCarSoc; saveSettings(); socNote(); };
+}
+function applyCarSoc(c) {
+  if (!c || c.soc == null) return;
+  lastCarSoc = Math.round(c.soc);
+  if (!socManual) $('soc').value = lastCarSoc;
+  socNote();
 }
 async function connectCar() {
   saveSettings();
@@ -702,7 +720,7 @@ async function connectCar() {
     if (cars.some(c => c.vin === cur)) sel.value = cur;
     saveSettings();
     const c = await readCar();
-    if (c && c.soc != null) $('soc').value = Math.round(c.soc);
+    applyCarSoc(c);
     renderProfile();
   } catch (e) {
     $('carStatus').textContent = 'Échec connexion voiture';
@@ -1331,7 +1349,7 @@ async function run() {
       try {
         const c = await readCar();
         // Batterie réelle si le départ est imminent
-        if (c && c.soc != null && Math.abs(chosenMs - Date.now()) < 3 * 3600e3) $('soc').value = Math.round(c.soc);
+        // (la batterie lue devient la valeur par défaut, sauf saisie manuelle : voir applyCarSoc)
       } catch (e) { alertBox(e.message); }
     }
     const opts = readOptions();
@@ -1624,6 +1642,7 @@ document.querySelectorAll('#timeMode button').forEach(b => b.onclick = () => {
   timeMode = b.dataset.v; document.querySelectorAll('#timeMode button').forEach(x => x.classList.toggle('on', x === b)); saveSettings();
 });
 setupAutocomplete('from'); setupAutocomplete('to');
+$('soc').addEventListener('input', () => { socManual = true; socNote(); });
 FIELDS.forEach(f => $(f) && $(f).addEventListener('change', () => { saveSettings(); if (f === 'applyPf') renderProfile(); }));
 $('go').onclick = run;
 $('tmTest').onclick = connectCar;
