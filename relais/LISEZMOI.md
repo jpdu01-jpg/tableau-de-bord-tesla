@@ -4,8 +4,9 @@ Teslemetry n'autorise pas les pages web à lire ses réponses (pas d'en-tête CO
 gratuitement chez Cloudflare, transmet les requêtes de l'app à Teslemetry et ajoute cette autorisation.
 
 Il ne contient aucun secret : le jeton Teslemetry reste dans l'app. Il n'accepte que les pages de l'app et ne
-relaie que la lecture (véhicules, configuration, flux, télémétrie en cache) et une seule commande, utilisée par le
-planificateur de trajet : envoyer une destination au GPS de la voiture. Aucune autre commande n'est possible.
+relaie que la lecture (véhicules, configuration, flux, télémétrie en cache) et deux commandes de navigation,
+utilisées par le planificateur de trajet : envoyer une destination ou une liste d'étapes au GPS de la voiture.
+Aucune autre commande n'est possible.
 
 ## Mise à jour du relais
 

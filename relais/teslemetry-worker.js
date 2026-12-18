@@ -7,8 +7,8 @@
 //   - le relais ne contient AUCUN secret : le jeton Teslemetry reste dans l'app (stockage local du téléphone) et
 //     voyage dans la requête, comme si l'app appelait Teslemetry directement ;
 //   - seules les pages de l'app sont acceptées (ORIGINES) et seules quelques adresses sont relayées :
-//     la lecture (CHEMINS) et, pour le planificateur de trajet, une seule commande : envoyer une destination au
-//     GPS de la voiture (COMMANDES). Impossible d'ouvrir, de déverrouiller ou de piloter la voiture par ce relais.
+//     la lecture (CHEMINS) et, pour le planificateur de trajet, deux commandes de navigation : envoyer une
+//     destination ou une liste d'étapes au GPS de la voiture (COMMANDES). Impossible d'ouvrir, de déverrouiller ou de piloter la voiture par ce relais.
 
 const ORIGINES = ['https://jpdu01-jpg.github.io', 'http://localhost:8173'];
 const CHEMINS = [
@@ -20,6 +20,7 @@ const CHEMINS = [
 ];
 const COMMANDES = [
   /^\/api\/1\/vehicles\/[A-HJ-NPR-Z0-9]{17}\/command\/navigation_gps_request$/, // planificateur : destination GPS
+  /^\/api\/1\/vehicles\/[A-HJ-NPR-Z0-9]{17}\/command\/navigation_waypoints_request$/, // planificateur : liste d'étapes
 ];
 
 export default {
