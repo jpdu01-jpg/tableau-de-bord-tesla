@@ -85,7 +85,7 @@ summary{cursor:pointer;color:var(--mute);font-size:13.5px}
 </head>
 <body>
 <header>
-  <h1>Planificateur de trajet <span style="font-size:11px;font-weight:400;opacity:.55">version du 18/12 (6)</span></h1>
+  <h1>Planificateur de trajet <span style="font-size:11px;font-weight:400;opacity:.55">version du 18/12 (7)</span></h1>
   <span class="car">Model Y Grande Autonomie Propulsion</span>
   <span class="spacer"></span>
   <span id="carStatus">Voiture non connectée</span>
@@ -651,7 +651,14 @@ function tmRequest(path, opts) {
   const relay = tmRelay(), token = $('tmToken').value.trim();
   const url = relay ? relay + path + (path.includes('?') ? '&' : '?') + 'token=' + encodeURIComponent(token) : TM + path;
   const headers = Object.assign({}, opts.headers, relay ? {} : { Authorization: 'Bearer ' + token });
-  return fetchJSON(url, Object.assign({}, opts, { headers }), relay ? 'Relais Teslemetry' : 'Teslemetry (sans relais)');
+  return fetchJSON(url, Object.assign({}, opts, { headers }), relay ? 'Relais Teslemetry' : 'Teslemetry (sans relais)').catch(e => {
+    // Ancien relais (lecture seule) : la commande est refusée (404/405) ou bloquée par le navigateur (préparation CORS).
+    if (relay && opts.method === 'POST' && (e.status === 0 || e.status === 404 || e.status === 405)) {
+      e.message = 'Le relais Cloudflare refuse l’envoi à la voiture : il n’est sans doute pas à jour. Sur dash.cloudflare.com, ouvrez le Worker relais-teslemetry, Edit code, collez la dernière version de relais/teslemetry-worker.js, puis Deploy. (' + e.message + ')';
+    }
+    if (!relay && e.status === 0) e.message = 'Teslemetry bloque les appels directs des pages web : renseignez l’adresse du relais Cloudflare dans les Réglages.';
+    throw e;
+  });
 }
 async function tmGet(path) { return tmRequest(path, {}); }
 async function tmPost(path, body) {
@@ -1607,6 +1614,12 @@ function renderSendTrip(r) {
   return `<div style="margin-top:8px"><button class="btn" data-sendtrip="1">Envoyer le trajet${n ? ' et ses ' + n + ' arrêt' + (n > 1 ? 's' : '') : ''} à la Tesla</button>
     <p class="hint" style="margin:4px 0 0">Remplace la navigation en cours par : ${r.plan.stops.map((s, k) => (k + 1) + '. ' + esc(s.charger.name)).concat(['arrivée']).join(' → ')}.</p></div>`;
 }
+// Message affiché juste sous le bouton (l'onglet Trajet, où s'affichent les autres erreurs, n'est pas visible ici).
+function btnMessage(btn, msg, ok) {
+  let d = btn.nextElementSibling;
+  if (!d || !d.classList.contains('btnmsg')) { d = document.createElement('div'); d.className = 'btnmsg'; btn.after(d); }
+  d.className = 'btnmsg ' + (ok ? 'ok' : 'err'); d.style.fontSize = '12.5px'; d.style.margin = '4px 0'; d.textContent = msg;
+}
 async function sendTripToCar(r, btn) {
   if (!$('tmToken').value.trim() || !$('tmVin').value) { showTab('settings'); return; }
   const vin = encodeURIComponent($('tmVin').value);
@@ -1621,9 +1634,10 @@ async function sendTripToCar(r, btn) {
       if (k < steps.length - 1) await sleep(1500); // laisse la voiture enregistrer l'étape précédente
     }
     btn.textContent = 'Trajet envoyé ✓';
+    btnMessage(btn, 'La voiture a accepté le trajet (' + steps.length + ' étape' + (steps.length > 1 ? 's' : '') + '). Il apparaît sur son écran dans quelques secondes.', true);
   } catch (e) {
     btn.textContent = 'Échec';
-    alertBox('Envoi à la voiture interrompu (' + steps[k].label + ') : ' + e.message + (k ? ' Les étapes déjà envoyées sont dans la voiture.' : ''));
+    btnMessage(btn, 'Envoi à la voiture interrompu (' + steps[k].label + ') : ' + e.message + (k ? ' Les étapes déjà envoyées sont dans la voiture.' : ''));
   }
   setTimeout(() => { btn.textContent = t; btn.disabled = false; }, 5000);
 }
@@ -1633,7 +1647,7 @@ async function sendToCar(lat, lon, btn) {
   try {
     await tmPost(`/api/1/vehicles/${encodeURIComponent($('tmVin').value)}/command/navigation_gps_request`, { lat, lon, order: 1 });
     btn.textContent = 'Envoyé ✓';
-  } catch (e) { btn.textContent = 'Échec'; btn.title = e.message; }
+  } catch (e) { btn.textContent = 'Échec'; btn.title = e.message; btnMessage(btn, 'Envoi à la voiture impossible : ' + e.message); }
   setTimeout(() => { btn.textContent = t; btn.disabled = false; }, 4000);
 }
 function showTab(name) {
