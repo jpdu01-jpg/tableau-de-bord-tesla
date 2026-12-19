@@ -10,6 +10,10 @@
 //     il est enregistré dans Cloudflare comme secret du Worker (MOT_DE_PASSE) et saisi dans les Réglages de l'app.
 //   - Seules les pages de l'app sont acceptées (ORIGINES). Adresses : /trajets (lire, enregistrer, supprimer) et
 //     /supprimes (liste des trajets supprimés, pour que les autres appareils les retirent aussi).
+//   - /transfert : passage des réglages du planificateur d'un appareil à un autre (QR code). L'appareil qui reçoit
+//     n'a pas encore le mot de passe : il dépose seulement sa clé publique et reçoit un code valable 10 minutes.
+//     L'appareil déjà réglé (avec le mot de passe) dépose les réglages CHIFFRÉS pour cette clé : ce Worker ne peut
+//     pas les lire. Le paquet est effacé dès qu'il est récupéré (une seule fois).
 //
 // Liaisons à configurer dans Cloudflare (Settings → Bindings / Variables and Secrets) :
 //   DB           → la base D1 « trajets »
@@ -31,6 +35,63 @@ const ENREGISTRER = `INSERT INTO trajets (debut, fin, donnees)
 // Supprime les trajets reçus (liste d'heures de départ) et les note comme supprimés, en deux requêtes.
 const NOTER_SUPPRIMES = 'INSERT OR IGNORE INTO supprimes (debut) SELECT value FROM json_each(?1)';
 const SUPPRIMER = 'DELETE FROM trajets WHERE debut IN (SELECT value FROM json_each(?1))';
+// Transferts de réglages en attente (code à 8 caractères, clé publique de l'appareil qui reçoit, paquet chiffré).
+const CREER_TRANSFERTS = 'CREATE TABLE IF NOT EXISTS transferts (code TEXT PRIMARY KEY, cle TEXT NOT NULL, paquet TEXT, expire INTEGER NOT NULL)';
+const DUREE_TRANSFERT_MS = 10 * 60 * 1000;
+const TRANSFERTS_MAX = 10; // transferts en attente en même temps (limite les abus, puisque la création est sans mot de passe)
+const ALPHABET = '23456789ABCDEFGHJKMNPQRSTUVWXYZ'; // ni 0/O ni 1/I/L : se lit et se tape sans erreur
+
+function nouveauCode() {
+  let code = '';
+  while (code.length < 8) {
+    for (const o of crypto.getRandomValues(new Uint8Array(16))) {
+      if (o < 248 && code.length < 8) code += ALPHABET[o % 31]; // 248 = 8 × 31 : chaque caractère a la même chance
+    }
+  }
+  return code;
+}
+
+// Réponses des adresses /transfert, /transfert/CODE et /transfert/CODE/cle.
+async function transfert(requete, env, chemin, json) {
+  await env.DB.prepare(CREER_TRANSFERTS).run();
+  const maintenant = Date.now();
+  await env.DB.prepare('DELETE FROM transferts WHERE expire < ?1').bind(maintenant).run();
+  const [, , code, cle] = chemin.split('/');
+
+  // 1. L'appareil qui reçoit dépose sa clé publique (sans mot de passe) et obtient un code.
+  if (!code) {
+    if (requete.method !== 'POST') return json({ erreur: 'Méthode refusée' }, 405);
+    let corps;
+    try { corps = JSON.parse(await requete.text()); } catch { return json({ erreur: 'Données illisibles' }, 400); }
+    if (!corps || typeof corps.cle !== 'string' || !/^[A-Za-z0-9_-]{80,100}$/.test(corps.cle)) return json({ erreur: 'Clé publique attendue' }, 400);
+    const { n } = await env.DB.prepare('SELECT COUNT(*) AS n FROM transferts').first();
+    if (n >= TRANSFERTS_MAX) return json({ erreur: 'Trop de transferts en attente : réessayer dans 10 minutes' }, 429);
+    const nouveau = nouveauCode(), expire = maintenant + DUREE_TRANSFERT_MS;
+    await env.DB.prepare('INSERT INTO transferts (code, cle, expire) VALUES (?1, ?2, ?3)').bind(nouveau, corps.cle, expire).run();
+    return json({ code: nouveau, expire });
+  }
+  if (!/^[2-9A-HJKMNP-Z]{8}$/.test(code) || (cle && cle !== 'cle')) return json({ erreur: 'Adresse inconnue' }, 404);
+  const ligne = await env.DB.prepare('SELECT cle, paquet FROM transferts WHERE code = ?1').bind(code).first();
+  if (!ligne) return json({ erreur: 'Code inconnu ou expiré' }, 404);
+
+  // 2. L'appareil qui reçoit demande s'il y a un paquet (sans mot de passe) : il est rendu une seule fois.
+  if (!cle && requete.method === 'GET') {
+    if (!ligne.paquet) return json({ attente: true });
+    await env.DB.prepare('DELETE FROM transferts WHERE code = ?1').bind(code).run();
+    return json({ paquet: JSON.parse(ligne.paquet) });
+  }
+
+  // 3. L'appareil déjà réglé (avec le mot de passe) lit la clé publique puis dépose le paquet chiffré.
+  if (!(await motDePasseValide(requete, env.MOT_DE_PASSE))) return json({ erreur: 'Mot de passe refusé' }, 401);
+  if (ligne.paquet) return json({ erreur: 'Ce code a déjà servi' }, 409);
+  if (cle) return requete.method === 'GET' ? json({ cle: ligne.cle }) : json({ erreur: 'Méthode refusée' }, 405);
+  if (requete.method !== 'PUT') return json({ erreur: 'Méthode refusée' }, 405);
+  const texte = await requete.text();
+  if (texte.length > 20000) return json({ erreur: 'Envoi trop gros' }, 413);
+  try { JSON.parse(texte); } catch { return json({ erreur: 'Données illisibles' }, 400); }
+  await env.DB.prepare('UPDATE transferts SET paquet = ?1 WHERE code = ?2 AND paquet IS NULL').bind(texte, code).run();
+  return json({ envoye: true });
+}
 
 async function motDePasseValide(requete, attendu) {
   const recu = (requete.headers.get('Authorization') || '').replace(/^Bearer /, '');
@@ -50,11 +111,12 @@ export default {
 
     if (requete.method === 'OPTIONS') {
       return new Response(null, { status: 204, headers: {
-        ...cors, 'Access-Control-Allow-Methods': 'GET, PUT, DELETE', 'Access-Control-Allow-Headers': 'Authorization, Content-Type', 'Access-Control-Max-Age': '86400',
+        ...cors, 'Access-Control-Allow-Methods': 'GET, PUT, DELETE, POST', 'Access-Control-Allow-Headers': 'Authorization, Content-Type', 'Access-Control-Max-Age': '86400',
       } });
     }
     if (!env.DB || !env.MOT_DE_PASSE) return json({ erreur: 'Worker incomplet : relier la base D1 (DB) et le secret MOT_DE_PASSE' }, 500);
     const chemin = new URL(requete.url).pathname;
+    if (chemin === '/transfert' || chemin.startsWith('/transfert/')) return transfert(requete, env, chemin, json);
     if (chemin !== '/trajets' && chemin !== '/supprimes') return json({ erreur: 'Adresse inconnue' }, 404);
     if (!(await motDePasseValide(requete, env.MOT_DE_PASSE))) return json({ erreur: 'Mot de passe refusé' }, 401);
 

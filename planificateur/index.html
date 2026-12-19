@@ -86,7 +86,7 @@ summary{cursor:pointer;color:var(--mute);font-size:13.5px}
 </head>
 <body>
 <header>
-  <h1>Planificateur de trajet <span style="font-size:11px;font-weight:400;opacity:.55">version du 19/12 (16)</span></h1>
+  <h1>Planificateur de trajet <span style="font-size:11px;font-weight:400;opacity:.55">version du 19/12 (17)</span></h1>
   <span class="car">Model Y Grande Autonomie Propulsion</span>
   <span class="spacer"></span>
   <span id="carStatus">Voiture non connectée</span>
@@ -157,7 +157,12 @@ summary{cursor:pointer;color:var(--mute);font-size:13.5px}
   </section>
 
   <section class="tab" id="tab-settings">
-    <h2 style="margin-top:0">Connexion Teslemetry</h2>
+    <h2 style="margin-top:0">Transférer mes réglages</h2>
+    <p class="hint" style="margin-top:0">Pour régler un autre appareil (iPhone, navigateur de la Tesla) sans recopier les clés : sur l'appareil à régler, « Recevoir » affiche un QR code ; l'appareil déjà réglé le scanne (ou tape le code) et envoie ses réglages, chiffrés pour cet appareil seul.</p>
+    <div class="inline" style="gap:8px;flex-wrap:wrap;margin-top:8px"><button class="btn small" id="xfRecv">Recevoir sur cet appareil</button><button class="btn small" id="xfSend">Envoyer depuis cet appareil</button><button class="btn small" id="xfWipe">Effacer mes clés</button></div>
+    <div id="xfBox" hidden style="margin-top:10px;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--card)"></div>
+
+    <h2>Connexion Teslemetry</h2>
     <label for="tmToken">Jeton d'accès Teslemetry</label>
     <input id="tmToken" type="password" autocomplete="off" placeholder="Collez votre jeton (teslemetry.com › Console › Access token)">
     <label for="tmRelay">Adresse du relais Teslemetry (Cloudflare)</label>
@@ -175,6 +180,13 @@ summary{cursor:pointer;color:var(--mute);font-size:13.5px}
     <label for="gKey">Clé API Google Maps</label>
     <input id="gKey" type="text" autocomplete="off" spellcheck="false" autocapitalize="off" name="google-maps-key" style="-webkit-text-security:disc" placeholder="Clé Google Cloud (Maps JavaScript API + Places API (New) ou Geocoding API)">
     <p class="hint">La Tesla n'accepte une liste d'étapes que sous forme de lieux Google. Avec cette clé, le planificateur retrouve chaque borne dans Google et envoie tout le trajet d'un coup (8 étapes au plus). Sans clé, les étapes sont envoyées une par une (bandeau « Trajet en cours »). Restreignez la clé au site https://jpdu01-jpg.github.io/* dans Google Cloud.</p>
+
+    <h2>Sauvegarde en ligne</h2>
+    <label for="sbUrl">Adresse du Worker de sauvegarde (Cloudflare)</label>
+    <input id="sbUrl" type="text" autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="https://sauvegarde-trajets.….workers.dev (la même que le tableau de bord)">
+    <label for="sbPwd">Mot de passe de la sauvegarde</label>
+    <input id="sbPwd" type="password" autocomplete="off">
+    <p class="hint">Sert à lire les trajets du tableau de bord et à transférer les réglages. Repris automatiquement du tableau de bord s'il est réglé dans ce navigateur.</p>
 
     <h2>Recharge</h2>
     <div class="row">
@@ -212,6 +224,195 @@ summary{cursor:pointer;color:var(--mute);font-size:13.5px}
 </div>
 </main>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+/* Transfert des réglages d'un appareil à l'autre (QR code + chiffrement de bout en bout).
+   - QR : petit générateur de QR code (mode octets, correction M, versions 1 à 10), d'après l'algorithme publié par
+     Project Nayuki (licence MIT). Aucun fichier à télécharger : tout est ici.
+   - Chiffrement : l'appareil qui reçoit crée une paire de clés (ECDH P-256) ; sa clé privée ne quitte jamais sa
+     mémoire. L'appareil qui envoie chiffre les réglages pour cette clé (AES-GCM). Le Worker de sauvegarde ne voit
+     passer qu'un paquet illisible. */
+(function (G) {
+  'use strict';
+  /* ---------- QR code ---------- */
+  const ECC_M = [0, 10, 16, 26, 18, 24, 16, 18, 22, 22, 26]; // octets de correction par bloc
+  const BLOCKS_M = [0, 1, 1, 1, 2, 2, 4, 4, 4, 5, 5];       // nombre de blocs
+  const rawModules = v => {
+    let r = (16 * v + 128) * v + 64;
+    if (v >= 2) { const n = Math.floor(v / 7) + 2; r -= (25 * n - 10) * n - 55; if (v >= 7) r -= 36; }
+    return r;
+  };
+  const dataCodewords = v => Math.floor(rawModules(v) / 8) - ECC_M[v] * BLOCKS_M[v];
+  const gmul = (x, y) => { let z = 0; for (let i = 7; i >= 0; i--) { z = (z << 1) ^ ((z >>> 7) * 0x11D); z ^= ((y >>> i) & 1) * x; } return z & 255; };
+  function rsDivisor(deg) {
+    const r = new Array(deg).fill(0); r[deg - 1] = 1; let root = 1;
+    for (let i = 0; i < deg; i++) {
+      for (let j = 0; j < deg; j++) { r[j] = gmul(r[j], root); if (j + 1 < deg) r[j] ^= r[j + 1]; }
+      root = gmul(root, 2);
+    }
+    return r;
+  }
+  function rsRemainder(data, div) {
+    const r = div.map(() => 0);
+    for (const b of data) { const f = b ^ r.shift(); r.push(0); div.forEach((c, i) => { r[i] ^= gmul(c, f); }); }
+    return r;
+  }
+  function alignPos(v) {
+    if (v === 1) return [];
+    const n = Math.floor(v / 7) + 2, size = v * 4 + 17, step = Math.ceil((v * 4 + 4) / (n * 2 - 2)) * 2, r = [6];
+    for (let p = size - 7; r.length < n; p -= step) r.splice(1, 0, p);
+    return r;
+  }
+  const MASKS = [
+    (x, y) => (x + y) % 2 === 0, (x, y) => y % 2 === 0, x => x % 3 === 0, (x, y) => (x + y) % 3 === 0,
+    (x, y) => (Math.floor(x / 3) + Math.floor(y / 2)) % 2 === 0, (x, y) => x * y % 2 + x * y % 3 === 0,
+    (x, y) => (x * y % 2 + x * y % 3) % 2 === 0, (x, y) => ((x + y) % 2 + x * y % 3) % 2 === 0,
+  ];
+  // Pénalité simplifiée (suites, carrés 2×2, équilibre clair/foncé) pour choisir le masque le plus lisible.
+  function penalty(m) {
+    const n = m.length; let p = 0, dark = 0;
+    for (let a = 0; a < n; a++) {
+      let rr = 1, rc = 1;
+      for (let b = 0; b < n; b++) {
+        if (m[a][b]) dark++;
+        if (b > 0) {
+          if (m[a][b] === m[a][b - 1]) { rr++; if (rr === 5) p += 3; else if (rr > 5) p++; } else rr = 1;
+          if (m[b][a] === m[b - 1][a]) { rc++; if (rc === 5) p += 3; else if (rc > 5) p++; } else rc = 1;
+        }
+        if (a > 0 && b > 0 && m[a][b] === m[a - 1][b] && m[a][b] === m[a][b - 1] && m[a][b] === m[a - 1][b - 1]) p += 3;
+      }
+    }
+    const k = Math.ceil(Math.abs(dark * 20 - n * n * 10) / (n * n)) - 1;
+    return p + Math.max(0, k) * 10;
+  }
+  function qrMatrix(text, forceMask) {
+    const bytes = Array.from(new TextEncoder().encode(text));
+    let v = 1;
+    while (v <= 10 && bytes.length + 2 + (v >= 10 ? 1 : 0) > dataCodewords(v)) v++; // 4 bits de mode + longueur
+    if (v > 10) throw new Error('Texte trop long pour le QR code');
+    // Bits : mode octets (0100), longueur, données, fin, remplissage.
+    const bits = [], put = (val, len) => { for (let i = len - 1; i >= 0; i--) bits.push((val >>> i) & 1); };
+    put(4, 4); put(bytes.length, v >= 10 ? 16 : 8); bytes.forEach(b => put(b, 8));
+    const cap = dataCodewords(v) * 8;
+    put(0, Math.min(4, cap - bits.length)); while (bits.length % 8) bits.push(0);
+    for (let pad = 0xEC; bits.length < cap; pad ^= 0xEC ^ 0x11) put(pad, 8);
+    const data = []; for (let i = 0; i < bits.length; i += 8) data.push(parseInt(bits.slice(i, i + 8).join(''), 2));
+    // Blocs + correction d'erreurs, puis entrelacement.
+    const nb = BLOCKS_M[v], ecl = ECC_M[v], raw = Math.floor(rawModules(v) / 8), nShort = nb - raw % nb, shortLen = Math.floor(raw / nb);
+    const div = rsDivisor(ecl), blocks = [];
+    for (let i = 0, k = 0; i < nb; i++) {
+      const d = data.slice(k, k += shortLen - ecl + (i < nShort ? 0 : 1)), e = rsRemainder(d, div);
+      if (i < nShort) d.push(0);
+      blocks.push(d.concat(e));
+    }
+    const cw = [];
+    for (let i = 0; i < blocks[0].length; i++) blocks.forEach((b, j) => { if (i !== shortLen - ecl || j >= nShort) cw.push(b[i]); });
+    // Motifs fixes.
+    const size = v * 4 + 17, mod = [], fn = [];
+    for (let y = 0; y < size; y++) { mod.push(new Array(size).fill(false)); fn.push(new Array(size).fill(false)); }
+    const set = (x, y, d) => { mod[y][x] = d; fn[y][x] = true; };
+    for (let i = 0; i < size; i++) { set(6, i, i % 2 === 0); set(i, 6, i % 2 === 0); }
+    for (const [cx, cy] of [[3, 3], [size - 4, 3], [3, size - 4]]) {
+      for (let dy = -4; dy <= 4; dy++) for (let dx = -4; dx <= 4; dx++) {
+        const d = Math.max(Math.abs(dx), Math.abs(dy)), x = cx + dx, y = cy + dy;
+        if (x >= 0 && x < size && y >= 0 && y < size) set(x, y, d !== 2 && d !== 4);
+      }
+    }
+    const ap = alignPos(v), last = ap.length - 1;
+    ap.forEach((ax, i) => ap.forEach((ay, j) => {
+      if ((i === 0 && j === 0) || (i === 0 && j === last) || (i === last && j === 0)) return;
+      for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) set(ax + dx, ay + dy, Math.max(Math.abs(dx), Math.abs(dy)) !== 1);
+    }));
+    const drawFormat = mask => {
+      const d = mask; // correction M = 00
+      let r = d; for (let i = 0; i < 10; i++) r = (r << 1) ^ ((r >>> 9) * 0x537);
+      const b = ((d << 10) | r) ^ 0x5412, bit = i => ((b >>> i) & 1) === 1;
+      for (let i = 0; i <= 5; i++) set(8, i, bit(i));
+      set(8, 7, bit(6)); set(8, 8, bit(7)); set(7, 8, bit(8));
+      for (let i = 9; i < 15; i++) set(14 - i, 8, bit(i));
+      for (let i = 0; i < 8; i++) set(size - 1 - i, 8, bit(i));
+      for (let i = 8; i < 15; i++) set(8, size - 15 + i, bit(i));
+      set(8, size - 8, true);
+    };
+    drawFormat(0);
+    if (v >= 7) {
+      let r = v; for (let i = 0; i < 12; i++) r = (r << 1) ^ ((r >>> 11) * 0x1F25);
+      const b = (v << 12) | r;
+      for (let i = 0; i < 18; i++) { const d = ((b >>> i) & 1) === 1, a = size - 11 + i % 3, c = Math.floor(i / 3); set(a, c, d); set(c, a, d); }
+    }
+    // Données, en zigzag de droite à gauche.
+    let i = 0;
+    for (let right = size - 1; right >= 1; right -= 2) {
+      if (right === 6) right = 5;
+      for (let vert = 0; vert < size; vert++) for (let j = 0; j < 2; j++) {
+        const x = right - j, y = ((right + 1) & 2) === 0 ? size - 1 - vert : vert;
+        if (!fn[y][x] && i < cw.length * 8) { mod[y][x] = ((cw[i >>> 3] >>> (7 - (i & 7))) & 1) === 1; i++; }
+      }
+    }
+    const apply = m => { for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) if (!fn[y][x] && MASKS[m](x, y)) mod[y][x] = !mod[y][x]; };
+    let best = forceMask;
+    if (best == null) {
+      let min = Infinity;
+      for (let m = 0; m < 8; m++) { apply(m); drawFormat(m); const p = penalty(mod); if (p < min) { min = p; best = m; } apply(m); }
+    }
+    apply(best); drawFormat(best);
+    return mod;
+  }
+  function qrSvg(text, px) {
+    const m = qrMatrix(text), n = m.length, q = 4, t = n + 2 * q;
+    let d = '';
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (m[y][x]) d += `M${x + q} ${y + q}h1v1h-1z`;
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${t} ${t}" width="${px}" height="${px}" shape-rendering="crispEdges" role="img" aria-label="QR code"><rect width="${t}" height="${t}" fill="#fff"/><path d="${d}" fill="#000"/></svg>`;
+  }
+
+  /* ---------- Chiffrement ---------- */
+  const b64u = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const unb64u = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+  const S = () => G.crypto.subtle;
+  const ECDH = { name: 'ECDH', namedCurve: 'P-256' };
+  const INFO = new TextEncoder().encode('planificateur-transfert-v1');
+  async function newKeyPair() {
+    const kp = await S().generateKey(ECDH, false, ['deriveBits']);
+    return { privateKey: kp.privateKey, publicB64: b64u(await S().exportKey('raw', kp.publicKey)) };
+  }
+  async function aesKey(privateKey, publicB64, code) {
+    const pub = await S().importKey('raw', unb64u(publicB64), ECDH, false, []);
+    const shared = await S().deriveBits({ name: 'ECDH', public: pub }, privateKey, 256);
+    const hk = await S().importKey('raw', shared, 'HKDF', false, ['deriveKey']);
+    return S().deriveKey({ name: 'HKDF', hash: 'SHA-256', salt: new TextEncoder().encode(code), info: INFO }, hk, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+  }
+  // Chiffre un objet pour la clé publique du destinataire. Le code du transfert est lié au paquet.
+  async function seal(obj, receiverPublicB64, code) {
+    const eph = await newKeyPair(), key = await aesKey(eph.privateKey, receiverPublicB64, code);
+    const iv = G.crypto.getRandomValues(new Uint8Array(12));
+    const c = await S().encrypt({ name: 'AES-GCM', iv, additionalData: new TextEncoder().encode(code) }, key, new TextEncoder().encode(JSON.stringify(obj)));
+    return { v: 1, e: eph.publicB64, iv: b64u(iv), c: b64u(c) };
+  }
+  async function open(pkg, privateKey, code) {
+    if (!pkg || pkg.v !== 1) throw new Error('Paquet inconnu');
+    const key = await aesKey(privateKey, pkg.e, code);
+    const p = await S().decrypt({ name: 'AES-GCM', iv: unb64u(pkg.iv), additionalData: new TextEncoder().encode(code) }, key, unb64u(pkg.c));
+    return JSON.parse(new TextDecoder().decode(p));
+  }
+  // Nombre de contrôle à 4 chiffres, calculé à partir de la clé publique : identique sur les deux écrans.
+  async function checkDigits(publicB64) {
+    const h = new Uint8Array(await S().digest('SHA-256', new TextEncoder().encode(publicB64)));
+    return String(((h[0] << 16 | h[1] << 8 | h[2]) % 10000)).padStart(4, '0');
+  }
+  // Code de transfert : 8 caractères (le Worker n'utilise ni 0, O, 1, I ni L). Accepte tirets, espaces, minuscules.
+  const normCode = s => String(s || '').toUpperCase().replace(/[^0-9A-Z]/g, '');
+  const fmtCode = c => c.slice(0, 4) + '-' + c.slice(4);
+  // Adresse du Worker : accepte l'adresse complète, ou seulement le sous-domaine Cloudflare (plus court à taper).
+  function workerUrl(s) {
+    s = String(s || '').trim().replace(/\/+$/, '');
+    if (!s) return '';
+    if (/^[a-z0-9-]+$/i.test(s)) return 'https://sauvegarde-trajets.' + s.toLowerCase() + '.workers.dev';
+    if (!/^https?:\/\//i.test(s)) s = 'https://' + s;
+    return s;
+  }
+  G.Transfert = { qrMatrix, qrSvg, newKeyPair, seal, open, checkDigits, normCode, fmtCode, workerUrl };
+})(typeof window !== 'undefined' ? window : globalThis);
+
+</script>
 <script>
 /* Modèle de consommation et de recharge
    Tesla Model Y Grande Autonomie Propulsion (Berlin, 2024, cellules LG M50, 75 kWh utiles).
@@ -544,17 +745,20 @@ async function fetchJSON(url, opts, label, timeoutMs) {
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 /* ---------- Réglages ---------- */
-const FIELDS = ['soc', 'passengers', 'luggage', 'vmax', 'tmToken', 'tmRelay', 'ttKey', 'gKey', 'minC', 'minD', 'maxC', 'overhead', 'useT2', 'useT3', 'pen2', 'pen3', 'wheels', 'tyres', 'setpoint', 'applyPf', 'autoSync'];
+const FIELDS = ['soc', 'passengers', 'luggage', 'vmax', 'tmToken', 'tmRelay', 'ttKey', 'gKey', 'sbUrl', 'sbPwd', 'minC', 'minD', 'maxC', 'overhead', 'useT2', 'useT3', 'pen2', 'pen3', 'wheels', 'tyres', 'setpoint', 'applyPf', 'autoSync'];
 function loadSettings() {
   const s = LS.get('settings', {});
   for (const f of FIELDS) {
     const el = $(f); if (!el || !(f in s)) continue;
     if (el.type === 'checkbox') el.checked = !!s[f]; else el.value = s[f];
   }
-  // Même adresse que le tableau de bord : on reprend son jeton et son relais s'ils y sont déjà enregistrés.
-  if (!$('tmToken').value && localStorage.getItem('teslemetry-jeton')) $('tmToken').value = localStorage.getItem('teslemetry-jeton');
-  if (!$('tmRelay').value && localStorage.getItem('teslemetry-relais')) $('tmRelay').value = localStorage.getItem('teslemetry-relais');
-  if (s.vin) { const o = document.createElement('option'); o.value = s.vin; o.textContent = s.vin; $('tmVin').appendChild(o); $('tmVin').value = s.vin; }
+  // Même adresse que le tableau de bord : on reprend son jeton, son relais et sa sauvegarde s'ils y sont déjà
+  // enregistrés (sauf après « Effacer mes clés »).
+  if (!s.noPrefill) {
+    const dash = { tmToken: 'teslemetry-jeton', tmRelay: 'teslemetry-relais', sbUrl: 'sauvegarde-adresse', sbPwd: 'sauvegarde-mdp' };
+    for (const f in dash) if (!$(f).value && localStorage.getItem(dash[f])) $(f).value = localStorage.getItem(dash[f]);
+  }
+  if (s.vin && ![...$('tmVin').options].some(o => o.value === s.vin)) { const o = document.createElement('option'); o.value = s.vin; o.textContent = s.vin; $('tmVin').appendChild(o); $('tmVin').value = s.vin; }
   if (s.from) setPlace('from', s.from);
   if (s.to) setPlace('to', s.to);
   timeMode = s.timeMode || 'depart';
@@ -766,7 +970,7 @@ function recordSnapshot(c) {
 let dashOnline = LS.get('dashOnline', { t: 0, trips: [], deleted: [] });
 const dashLocal = () => { try { return JSON.parse(localStorage.getItem('historique') || '[]'); } catch (e) { return []; } };
 async function syncDashboardTrips() {
-  const url = (localStorage.getItem('sauvegarde-adresse') || '').replace(/\/+$/, ''), pwd = localStorage.getItem('sauvegarde-mdp');
+  const url = window.Transfert.workerUrl($('sbUrl').value), pwd = $('sbPwd').value.trim();
   if (!url || !pwd) return false;
   const get = path => fetchJSON(url + path, { headers: { Authorization: 'Bearer ' + pwd } }, 'Sauvegarde du tableau de bord', 20000);
   const [trips, deleted] = await Promise.all([get('/trajets'), get('/supprimes').catch(() => [])]);
@@ -1798,6 +2002,125 @@ function showTab(name) {
   document.querySelectorAll('section.tab').forEach(s => s.classList.toggle('on', s.id === 'tab-' + name));
 }
 
+/* ---------- Transfert des réglages vers un autre appareil ----------
+   L'appareil à régler affiche un QR code (sans aucun secret) ; l'appareil déjà réglé le scanne ou tape son code,
+   vérifie le nombre de contrôle, puis envoie ses réglages chiffrés pour cet appareil seul, via le Worker de
+   sauvegarde (relais/sauvegarde-worker.js). Voir window.Transfert (transfert.js). */
+const XF = window.Transfert;
+const XF_KEYS = ['tmToken', 'tmRelay', 'ttKey', 'gKey', 'sbUrl', 'sbPwd'];
+const XF_LABELS = { tmToken: 'jeton Teslemetry', tmRelay: 'relais', ttKey: 'clé TomTom', gKey: 'clé Google', sbUrl: 'sauvegarde', vin: 'véhicule' };
+let xfTimer = null;
+const xfBox = html => { clearInterval(xfTimer); xfTimer = null; $('xfBox').hidden = !html; $('xfBox').innerHTML = html || ''; };
+const xfReady = () => !!(window.isSecureContext && window.crypto && crypto.subtle);
+const xfNoCrypto = '<p class="bad">Ce navigateur ne permet pas le chiffrement (page à ouvrir en https).</p>';
+function xfReceiveForm() {
+  if (!xfReady()) return xfBox(xfNoCrypto);
+  xfBox(`<label for="xfUrl">Adresse du Worker de sauvegarde, ou seulement votre sous-domaine Cloudflare</label>
+    <input id="xfUrl" type="text" autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="https://sauvegarde-trajets.….workers.dev ou juste le sous-domaine" value="${esc($('sbUrl').value)}">
+    <button class="btn small" id="xfStart" style="margin-top:8px">Afficher le QR code</button>
+    <p class="hint">Le sous-domaine est le mot entre « sauvegarde-trajets. » et « .workers.dev » dans l'adresse du Worker.</p>`);
+  $('xfStart').onclick = xfReceive;
+}
+async function xfReceive() {
+  const url = XF.workerUrl($('xfUrl').value);
+  if (!url) return;
+  $('xfStart').disabled = true;
+  try {
+    const kp = await XF.newKeyPair();
+    const r = await fetchJSON(url + '/transfert', { method: 'POST', body: JSON.stringify({ cle: kp.publicB64 }) }, 'Worker de sauvegarde', 15000);
+    const link = location.origin + location.pathname + '#envoyer=' + r.code, digits = await XF.checkDigits(kp.publicB64);
+    xfBox(`<div style="text-align:center">
+      <div style="display:inline-block;background:#fff;padding:8px;border-radius:8px">${XF.qrSvg(link, 240)}</div>
+      <p style="margin:10px 0 2px">Code : <b style="font-size:22px;letter-spacing:2px">${XF.fmtCode(r.code)}</b></p>
+      <p style="margin:2px 0">Contrôle : <b style="font-size:18px">${digits}</b></p>
+      <p class="hint" id="xfWait">Sur l'appareil déjà réglé, scannez ce QR code avec l'appareil photo, ou ouvrez le planificateur › Réglages › « Envoyer depuis cet appareil » et tapez le code. Valable <span id="xfLeft">10 min</span>.</p>
+      <button class="btn small" id="xfCancel">Annuler</button></div>`);
+    $('xfCancel').onclick = () => xfBox('');
+    let busy = false;
+    xfTimer = setInterval(async () => {
+      const left = r.expire - Date.now();
+      if (left <= 0) return xfBox('<p class="bad">Code expiré. Recommencez « Recevoir sur cet appareil ».</p>');
+      $('xfLeft').textContent = Math.ceil(left / 60000) + ' min';
+      if (busy) return; busy = true;
+      try {
+        const res = await fetchJSON(url + '/transfert/' + r.code, {}, 'Worker de sauvegarde', 10000);
+        if (res.paquet) {
+          clearInterval(xfTimer); xfTimer = null;
+          const data = await XF.open(res.paquet, kp.privateKey, r.code);
+          xfApply(data, url);
+        }
+      } catch (e) {
+        if (e.status === 404) return xfBox('<p class="bad">Code expiré ou déjà utilisé. Recommencez « Recevoir sur cet appareil ».</p>');
+        if (e.name === 'OperationError') return xfBox('<p class="bad">Paquet indéchiffrable : recommencez.</p>');
+        $('xfWait').textContent = e.message + ' (nouvel essai dans 3 s)';
+      } finally { busy = false; }
+    }, 3000);
+  } catch (e) {
+    xfBox(`<p class="bad">${esc(e.message)}</p><p class="hint">Vérifiez l'adresse du Worker, et qu'il est bien à jour (dernière version de relais/sauvegarde-worker.js collée dans Cloudflare).</p>`);
+  }
+}
+function xfApply(data, url) {
+  const s = LS.get('settings', {}), got = [];
+  for (const k in (data && data.settings) || {}) if (!['from', 'to', 'timeMode', 'noPrefill'].includes(k)) s[k] = data.settings[k];
+  if (!s.sbUrl) s.sbUrl = url;
+  delete s.noPrefill;
+  LS.set('settings', s);
+  loadSettings();
+  for (const k in XF_LABELS) if (s[k]) got.push(XF_LABELS[k]);
+  xfBox(`<p class="ok" style="color:var(--ok)">✓ Réglages reçus : ${esc(got.join(', ') || 'aucune clé')}.</p>`);
+  if ($('tmToken').value.trim() && $('tmVin').value) readCar().then(renderProfile).catch(() => { $('carStatus').textContent = 'Voiture injoignable'; });
+  syncDashboardTrips().then(ok => { if (ok) renderProfile(); }).catch(() => { });
+}
+function xfSendForm(code) {
+  if (!xfReady()) return xfBox(xfNoCrypto);
+  if (!XF.workerUrl($('sbUrl').value) || !$('sbPwd').value.trim()) {
+    return xfBox('<p class="bad">Pour envoyer, cet appareil doit connaître la sauvegarde en ligne : renseignez son adresse et son mot de passe dans « Sauvegarde en ligne » ci-dessous, puis recommencez.</p>');
+  }
+  xfBox(`<label for="xfCode">Code affiché sur l'appareil à régler</label>
+    <div class="inline"><input id="xfCode" type="text" autocomplete="off" spellcheck="false" autocapitalize="characters" placeholder="ABCD-EFGH" value="${esc(code ? XF.fmtCode(code) : '')}"><button class="btn small" id="xfNext">Continuer</button></div>`);
+  $('xfNext').onclick = () => xfCheck(XF.normCode($('xfCode').value));
+  if (code) xfCheck(code);
+}
+async function xfCheck(code) {
+  if (code.length !== 8) return;
+  const url = XF.workerUrl($('sbUrl').value), auth = { Authorization: 'Bearer ' + $('sbPwd').value.trim() };
+  try {
+    const r = await fetchJSON(url + '/transfert/' + code + '/cle', { headers: auth }, 'Worker de sauvegarde', 15000);
+    const digits = await XF.checkDigits(r.cle);
+    xfBox(`<p>L'autre écran affiche-t-il le contrôle <b style="font-size:18px">${digits}</b> ?</p>
+      <div class="inline" style="gap:8px"><button class="btn small" id="xfYes">Oui, envoyer mes réglages</button><button class="btn small" id="xfNo">Non, annuler</button></div>`);
+    $('xfNo').onclick = () => xfBox('');
+    $('xfYes').onclick = async () => {
+      $('xfYes').disabled = true;
+      try {
+        saveSettings();
+        const s = Object.assign({}, LS.get('settings', {}));
+        delete s.from; delete s.to; delete s.timeMode; delete s.noPrefill;
+        const pkg = await XF.seal({ v: 1, settings: s }, r.cle, code);
+        await fetchJSON(url + '/transfert/' + code, { method: 'PUT', headers: auth, body: JSON.stringify(pkg) }, 'Worker de sauvegarde', 15000);
+        const sent = Object.keys(XF_LABELS).filter(k => s[k]).map(k => XF_LABELS[k]);
+        xfBox(`<p style="color:var(--ok)">✓ Envoyé (${esc(sent.join(', '))}). L'autre appareil se règle tout seul dans quelques secondes.</p>`);
+      } catch (e) { xfBox(`<p class="bad">${esc(e.message)}</p>`); }
+    };
+  } catch (e) {
+    xfBox(`<p class="bad">${e.status === 404 ? 'Code inconnu ou expiré : vérifiez-le, ou affichez un nouveau QR code sur l\u2019autre appareil.' : esc(e.message)}</p>`);
+  }
+}
+function xfWipe() {
+  const b = $('xfWipe');
+  if (!b.dataset.c) { b.dataset.c = 1; b.textContent = 'Confirmer : effacer les clés'; return; }
+  delete b.dataset.c; b.textContent = 'Effacer mes clés';
+  XF_KEYS.forEach(f => { $(f).value = ''; });
+  saveSettings();
+  const s = LS.get('settings', {}); s.noPrefill = true; LS.set('settings', s);
+  dashOnline = { t: 0, trips: [], deleted: [] }; LS.set('dashOnline', dashOnline);
+  carData = null; $('carStatus').textContent = 'Voiture non connectée';
+  xfBox('<p>Clés effacées de ce navigateur (jeton Teslemetry, relais, clés TomTom et Google, sauvegarde). Le tableau de bord Tesla, s\u2019il est réglé dans ce navigateur, garde les siennes.</p>');
+}
+$('xfRecv').onclick = xfReceiveForm;
+$('xfSend').onclick = () => xfSendForm('');
+$('xfWipe').onclick = xfWipe;
+
 /* ---------- Démarrage ---------- */
 document.querySelectorAll('nav.tabs button').forEach(b => b.onclick = () => showTab(b.dataset.tab));
 document.querySelectorAll('#timeMode button').forEach(b => b.onclick = () => {
@@ -1837,6 +2160,15 @@ $('date').value = localDate(now); $('time').value = pad(now.getHours()) + ':' + 
 loadSettings();
 renderProfile(); renderVerification(); renderTripBar();
 if (Date.now() - dashOnline.t > 3600e3) syncDashboardTrips().then(ok => { if (ok) renderProfile(); }).catch(e => { $('pfDash').textContent = 'Tableau de bord Tesla : ' + e.message; });
+// Lien du QR code (…#envoyer=CODE) : ouvre directement l'envoi des réglages, même si la page était déjà ouverte.
+function xfFromLink() {
+  const m = location.hash.match(/^#envoyer=([0-9A-Za-z-]+)/);
+  if (!m) return;
+  history.replaceState(null, '', location.pathname + location.search);
+  showTab('settings'); xfSendForm(XF.normCode(m[1]));
+}
+window.addEventListener('hashchange', xfFromLink);
+xfFromLink();
 $('pfDashSync').onclick = () => { $('pfDash').textContent = 'Lecture…'; syncDashboardTrips().then(ok => { renderProfile(); if (!ok) $('pfDash').textContent += ''; }).catch(e => { $('pfDash').textContent = 'Tableau de bord Tesla : ' + e.message; }); };
 if ($('tmToken').value.trim() && $('tmVin').value) readCar().then(renderProfile).catch(() => { $('carStatus').textContent = 'Voiture injoignable'; });
 setInterval(() => { if ($('autoSync').checked && $('tmToken').value.trim() && $('tmVin').value) readCar().then(renderProfile).catch(() => { }); }, 10 * 60000);

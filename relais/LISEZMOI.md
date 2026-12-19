@@ -73,6 +73,12 @@ protégé par un **mot de passe**, enregistré comme secret dans Cloudflare (jam
   Cette fonction demande la version du Worker du 30/11/2026 ou plus récente (recopier `sauvegarde-worker.js`).
 - Les trajets du mode démonstration ne sont jamais envoyés.
 - Changer de mot de passe : modifier le secret `MOT_DE_PASSE` dans Cloudflare, puis le saisir de nouveau dans l'app.
+- Transfert des réglages du planificateur (version du Worker du 19/12/2026 ou plus récente) : dans le planificateur,
+  **Réglages** → « Recevoir sur cet appareil » affiche un QR code et un code à 8 caractères (sans aucun secret,
+  valable 10 minutes, utilisable une fois). L'appareil déjà réglé le scanne ou tape le code, vérifie le nombre de
+  contrôle, puis envoie ses réglages **chiffrés pour cet appareil seul** : le Worker ne garde qu'un paquet illisible,
+  effacé dès qu'il est récupéré. Adresses : `/transfert` (sans mot de passe : dépôt de la clé publique),
+  `/transfert/CODE` (lecture du paquet, ou dépôt avec le mot de passe), `/transfert/CODE/cle` (avec le mot de passe).
 
 ## Vérification rapide
 
