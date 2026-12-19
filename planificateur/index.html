@@ -86,7 +86,7 @@ summary{cursor:pointer;color:var(--mute);font-size:13.5px}
 </head>
 <body>
 <header>
-  <h1>Planificateur de trajet <span style="font-size:11px;font-weight:400;opacity:.55">version du 19/12 (13)</span></h1>
+  <h1>Planificateur de trajet <span style="font-size:11px;font-weight:400;opacity:.55">version du 19/12 (14)</span></h1>
   <span class="car">Model Y Grande Autonomie Propulsion</span>
   <span class="spacer"></span>
   <span id="carStatus">Voiture non connectée</span>
@@ -1655,6 +1655,9 @@ async function sendTripStep(idx, btn) {
 /* Liste d'étapes : commande navigation_waypoints_request, qui n'accepte que des identifiants de lieux Google
    (« refId:<place id> », séparés par des virgules, la dernière étant l'arrivée). Les identifiants sont cherchés avec
    la bibliothèque Places de Google Maps (clé saisie dans les Réglages). */
+// Une clé Google ne contient que des lettres, chiffres, « - » et « _ » : on retire un éventuel caractère invisible
+// ou typographique collé avec elle (il fait échouer les appels de Google : « non ISO-8859-1 code point »).
+const googleKey = () => $('gKey').value.replace(/[^A-Za-z0-9_-]/g, '');
 let gLoading = null;
 window.gm_authFailure = () => alert('Clé Google Maps refusée : vérifiez qu’elle autorise ce site (https://jpdu01-jpg.github.io/*) et que « Maps JavaScript API » et « Places API (New) » sont activées.');
 function loadGoogle() {
@@ -1663,7 +1666,7 @@ function loadGoogle() {
   gLoading = new Promise((ok, ko) => {
     window.__gmapsReady = ok;
     const sc = document.createElement('script');
-    sc.src = 'https://maps.googleapis.com/maps/api/js?key=' + encodeURIComponent($('gKey').value.trim()) + '&v=weekly&loading=async&language=fr&callback=__gmapsReady';
+    sc.src = 'https://maps.googleapis.com/maps/api/js?key=' + encodeURIComponent(googleKey()) + '&v=weekly&loading=async&language=fr&callback=__gmapsReady';
     sc.async = true;
     sc.onerror = () => { gLoading = null; ko(new Error('Google Maps injoignable')); };
     document.head.appendChild(sc);

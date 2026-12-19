@@ -60,9 +60,10 @@ function loadMaps(key) {
 }
 
 document.getElementById('go').onclick = async () => {
-  const key = document.getElementById('k').value.trim();
+  const raw = document.getElementById('k').value, key = raw.replace(/[^A-Za-z0-9_-]/g, '');
   out.innerHTML = '';
   if (!key) { line('Clé').ko('aucune clé saisie'); return; }
+  if (raw.trim() !== key) line('Clé').ko('la clé contenait ' + (raw.trim().length - key.length) + ' caractère(s) invisible(s) ou en trop, retiré(s) pour ce test : recollez-la proprement dans les Réglages');
   line('Page').ok('adresse de cette page : ' + location.origin + location.pathname + ' (la restriction de site de la clé doit l’accepter, par exemple https://jpdu01-jpg.github.io/*)');
 
   const mapsOk = await step('1. Chargement de Maps JavaScript API', async () => { await loadMaps(key); return ['bibliothèque chargée, clé acceptée']; });
