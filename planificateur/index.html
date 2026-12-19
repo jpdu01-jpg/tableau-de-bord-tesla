@@ -86,7 +86,7 @@ summary{cursor:pointer;color:var(--mute);font-size:13.5px}
 </head>
 <body>
 <header>
-  <h1>Planificateur de trajet <span style="font-size:11px;font-weight:400;opacity:.55">version du 19/12 (15)</span></h1>
+  <h1>Planificateur de trajet <span style="font-size:11px;font-weight:400;opacity:.55">version du 19/12 (16)</span></h1>
   <span class="car">Model Y Grande Autonomie Propulsion</span>
   <span class="spacer"></span>
   <span id="carStatus">Voiture non connectée</span>
@@ -1620,7 +1620,7 @@ function drawChart() {
 function renderSendTrip(r) {
   const n = r.plan.stops.length;
   if (n && $('gKey').value.trim()) return `<div style="margin-top:8px"><button class="btn" data-sendall="1">Envoyer le trajet et ses ${n} arrêt${n > 1 ? 's' : ''} à la Tesla</button>
-    <p class="hint" style="margin:4px 0 0">Remplace la navigation en cours par : ${r.plan.stops.map((s, k) => (k + 1) + '. ' + esc(s.charger.name)).concat(['arrivée']).join(' → ')} (lieux retrouvés dans Google).</p>
+    <p class="hint" style="margin:4px 0 0">Remplace la navigation en cours par : ${r.plan.stops.map((s, k) => (k + 1) + '. ' + esc(s.charger.name)).concat(['arrivée']).join(' → ')} (lieux retrouvés dans Google). Désactivez le « Planificateur de trajet » de la voiture (réglages de la navigation), sinon elle ajoute ses propres Superchargeurs : elle ne sait pas compter la recharge sur une borne Electra.</p>
     <button class="btn small" data-sendtrip="1" style="margin-top:4px">Ou étape par étape</button></div>`;
   return `<div style="margin-top:8px"><button class="btn" data-sendtrip="1">${n ? 'Partir : envoyer le 1er arrêt à la Tesla' : 'Partir : envoyer l’arrivée à la Tesla'}</button>
     <p class="hint" style="margin:4px 0 0">${n ? 'La Tesla n’accepte qu’une destination à la fois depuis une app. Le planificateur garde les étapes (' + r.plan.stops.map((s, k) => (k + 1) + '. ' + esc(s.charger.name)).concat(['arrivée']).join(' → ') + ') : à chaque borne, touchez « Étape suivante » dans le bandeau en haut de la page, par exemple sur votre téléphone.' : 'Remplace la navigation en cours par l’arrivée.'}</p></div>`;
