@@ -42,12 +42,20 @@ struct Carte: View {
       .onChange(of: position) { _, p in suivre(p, vitesse: e.vitesseKmh) }
       .onAppear { suivre(position, vitesse: e.vitesseKmh, anime: false) }
 
-      // Destination en haut, informations de l'itinéraire en bas
-      Text(e.navigation.destinationNom.map { "⚑ \($0)" } ?? (e.navigation.active ? "Itinéraire en cours" : "Aucune destination"))
-        .font(.subheadline).foregroundStyle(Color.texte).lineLimit(1)
-        .padding(.horizontal, 12).padding(.vertical, 5)
-        .background(.black.opacity(0.75), in: .rect(cornerRadius: 12))
-        .padding(.top, 8)
+      // Destination en haut (et préchauffage batterie avant une borne non Tesla), informations de l'itinéraire en bas
+      VStack(spacing: 4) {
+        Text(e.navigation.destinationNom.map { "⚑ \($0)" } ?? (e.navigation.active ? "Itinéraire en cours" : "Aucune destination"))
+          .font(.subheadline).foregroundStyle(Color.texte).lineLimit(1)
+          .padding(.horizontal, 12).padding(.vertical, 5)
+          .background(.black.opacity(0.75), in: .rect(cornerRadius: 12))
+        if let texte = t.prechauffage {
+          Text("🔋 \(texte)")
+            .font(.subheadline).foregroundStyle(Color.texte).lineLimit(1)
+            .padding(.horizontal, 12).padding(.vertical, 5)
+            .background(.black.opacity(0.75), in: .rect(cornerRadius: 12))
+        }
+      }
+      .padding(.top, 8)
       if e.navigation.active {
         VStack { Spacer(); InfosItineraire(e: e).padding(.horizontal, 8).padding(.bottom, 26) }
       }

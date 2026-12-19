@@ -19,6 +19,12 @@ final class Tableau {
   private(set) var infoSauvegarde = ""
   /// Écran partagé carte + compteurs. Toucher l'écran bascule ; une destination saisie dans la Tesla l'ouvre.
   var modeCarte = false
+  /// Préchauffage batterie avant une borne non Tesla : texte affiché sur la carte (nil : rien).
+  private(set) var prechauffage: String?
+  @ObservationIgnored private var prechauffageFaites: Set<String> = []
+  @ObservationIgnored private var prechauffageCle: String?
+  @ObservationIgnored private var prechauffageEnCours = false
+  @ObservationIgnored private var prechauffageEssaiApres = 0.0
 
   // Sources
   @ObservationIgnored let gps = SourceGPS()
@@ -43,6 +49,9 @@ final class Tableau {
     modeCarte = false
     conduite = Conduite(trajet: reprendre ? Stockage.trajetEnCours(demo: demo) ?? Trajet() : Trajet())
     conduite.radars = radarsFrance
+    prechauffage = nil
+    prechauffageFaites = []
+    prechauffageCle = nil
     historique = Stockage.historique(demo: demo)
     dernierMouvementEnregistre = nil
     maintenantMs = Date().timeIntervalSince1970 * 1000
@@ -136,6 +145,38 @@ final class Tableau {
     let r = conduite.recevoirTesla(m, t: t)
     if let b = r.bascule { modeCarte = b == .ouvrir }
     if r.gare { garee() }
+    if m.navigation.minutesArrivee != nil || m.navigation.destinationPos != nil { verifierPrechauffage(t: t) }
+  }
+
+  /// Préchauffage de la batterie : la voiture le fait seule vers un Superchargeur, pas vers Electra, Ionity…
+  /// Quand le prochain arrêt est une borne non Tesla et que l'arrivée approche, on le demande, une fois par borne.
+  private func verifierPrechauffage(t: Double) {
+    let nav = conduite.navigation
+    guard nav.active, let d = deciderPrechauffage(destinationPos: nav.destinationPos, destinationNom: nav.destinationNom,
+                                                  minutesArrivee: nav.minutesArrivee, temperatureC: conduite.meteo?.temperature,
+                                                  bornes: bornesRecharge, faites: prechauffageFaites) else {
+      prechauffageCle = nil
+      prechauffage = nil
+      return
+    }
+    if d.cle != prechauffageCle { prechauffageCle = d.cle; prechauffage = nil }
+    if d.action == .attendre { prechauffage = "Préchauffage \(d.borne.nom) dans \(Int(d.dansMin.rounded())) min" }
+    guard d.action == .demarrer, !prechauffageEnCours, t >= prechauffageEssaiApres else { return }
+    if demo { // mode démo : pas de commande envoyée
+      prechauffageFaites.insert(d.cle)
+      prechauffage = "Préchauffage \(d.borne.nom) lancé (démo)"
+      return
+    }
+    prechauffageEnCours = true
+    prechauffage = "Préchauffage \(d.borne.nom) : envoi…"
+    Task { [weak self] in
+      guard let self else { return }
+      let r = await self.teslemetry.prechauffer()
+      self.prechauffageEnCours = false
+      if r.ok || !r.reseau { self.prechauffageFaites.insert(d.cle) } // refus de la voiture : on ne réessaie pas
+      else { self.prechauffageEssaiApres = Date().timeIntervalSince1970 * 1000 + 60000 } // réseau : nouvel essai dans 1 min
+      self.prechauffage = r.ok ? "Préchauffage \(d.borne.nom) lancé" : "Préchauffage impossible : \(texteRefus(r.raison))"
+    }
   }
 
   private func surEtatVoiture(_ e: String) {

@@ -44,6 +44,28 @@ enum Teslemetry {
   }
 
   static func config(vin: String, jeton: String) async throws -> [String: Any] { try await json("/api/config/\(vin)", jeton: jeton) }
+
+  /// Résultat d'une commande : ok, ou refus (raison de la voiture) ; `reseau` : erreur passagère, à réessayer.
+  struct Resultat { var ok: Bool; var reseau = false; var raison: String? }
+
+  /// Démarre le préchauffage de la batterie pour la recharge rapide (logiciel 2026.44 ou plus, clé virtuelle).
+  static func demarrerPrechauffage(vin: String, jeton: String) async -> Resultat {
+    var r = requete("/api/1/vehicles/\(vin)/custom_command/start_manual_preconditioning", jeton: jeton)
+    r.httpMethod = "POST"
+    r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+    r.httpBody = Data("{}".utf8)
+    r.timeoutInterval = 30
+    guard let (donnees, rep) = try? await URLSession.shared.data(for: r) else { return Resultat(ok: false, reseau: true, raison: "réseau injoignable") }
+    let code = (rep as? HTTPURLResponse)?.statusCode ?? 0
+    let corps = (try? JSONSerialization.jsonObject(with: donnees)) as? [String: Any] ?? [:]
+    if code == 401 || code == 403 { return Resultat(ok: false, raison: "accès refusé (\(code)) : vérifier les droits du jeton Teslemetry") }
+    guard (200..<300).contains(code) else {
+      return Resultat(ok: false, reseau: code >= 500, raison: corps["error"] as? String ?? "Teslemetry a répondu \(code)")
+    }
+    let reponse = corps["response"] as? [String: Any] ?? corps
+    if reponse["result"] as? Bool == false { return Resultat(ok: false, raison: reponse["reason"] as? String ?? "") }
+    return Resultat(ok: true)
+  }
 }
 
 @MainActor
@@ -51,6 +73,9 @@ final class SourceTeslemetry {
   enum Etat { case connexion, ok, erreur }
   private(set) var etat = Etat.connexion
   private(set) var journal: [String] = []
+  /// VIN de la voiture, connu une fois le flux ouvert (sert aux commandes).
+  private(set) var vin: String?
+  private var jeton = ""
   /// Fournie par l'app : sert à deviner l'unité du régulateur.
   var vitesseGpsKmh: Double?
   private var tache: Task<Void, Never>?
@@ -63,11 +88,13 @@ final class SourceTeslemetry {
   /// Écoute le flux jusqu'à arreter(). En cas de coupure : nouvel essai dans 10 s (30 s si erreur de compte).
   func demarrer(jeton: String, surMessage: @escaping (MessageTesla) -> Void, surEtatVoiture: @escaping (String) -> Void) {
     arreter()
+    self.jeton = jeton
     tache = Task { [weak self] in
       while !Task.isCancelled {
         var attente: UInt64 = 10
         do {
           let vin = try await Teslemetry.vin(jeton: jeton)
+          self?.vin = vin
           try await self?.ecouter(vin: vin, jeton: jeton, surMessage: surMessage, surEtatVoiture: surEtatVoiture)
           self?.noter("flux terminé, reconnexion")
         } catch is CancellationError {
@@ -124,6 +151,14 @@ final class SourceTeslemetry {
     case .perime, .autre:
       break
     }
+  }
+
+  /// Préchauffage de la batterie (voir Teslemetry.demarrerPrechauffage).
+  func prechauffer() async -> Teslemetry.Resultat {
+    guard let vin else { return Teslemetry.Resultat(ok: false, reseau: true, raison: "voiture pas encore connue") }
+    let r = await Teslemetry.demarrerPrechauffage(vin: vin, jeton: jeton)
+    noter(r.ok ? "préchauffage batterie lancé" : "préchauffage refusé : \(r.raison ?? "")")
+    return r
   }
 
   func arreter() {
