@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Test de la clé Google — Planificateur</title>
+<style>
+body{font:15px/1.5 system-ui,sans-serif;background:#12181b;color:#e8eef0;margin:0;padding:20px;max-width:820px}
+h1{font-size:20px;margin:0 0 6px}
+p.hint{color:#93a3ab;font-size:13.5px}
+input{width:100%;box-sizing:border-box;padding:8px;border-radius:8px;border:1px solid #2a363d;background:#1b2327;color:inherit;font:14px monospace}
+button{margin-top:10px;padding:8px 14px;border-radius:8px;border:0;background:#3d9bff;color:#fff;font-weight:600;cursor:pointer}
+.t{border-top:1px solid #2a363d;padding:10px 0}
+.t b{display:block}
+.ok{color:#46c28e}.ko{color:#ff6b5f}.run{color:#f5b82e}
+pre{white-space:pre-wrap;word-break:break-word;background:#1b2327;padding:8px;border-radius:8px;font-size:12.5px;margin:6px 0 0}
+</style>
+</head>
+<body>
+<h1>Test de la clé Google</h1>
+<p class="hint">Cette page essaie, une par une, les fonctions Google dont le planificateur a besoin, et affiche la réponse exacte de Google. Elle reprend la clé enregistrée dans les Réglages du planificateur (dans ce navigateur) ; vous pouvez aussi en coller une autre. La clé n'est envoyée qu'à Google.</p>
+<label for="k">Clé API Google</label>
+<input id="k" type="password" autocomplete="off">
+<button id="go">Lancer les tests</button>
+<div id="out"></div>
+<p class="hint">Point de test : Superchargeur d'Évry-Courcouronnes (48,6159 ; 2,42386). Une ligne verte = la fonction marche. Copiez les lignes rouges pour Claude.</p>
+<script>
+'use strict';
+const PT = { lat: 48.6159, lng: 2.42386 };
+const out = document.getElementById('out');
+try { const s = JSON.parse(localStorage.getItem('mytp.settings') || '{}'); if (s.gKey) document.getElementById('k').value = s.gKey; } catch (e) { }
+
+function line(title) {
+  const d = document.createElement('div'); d.className = 't';
+  d.innerHTML = '<b></b><span class="run">en cours…</span><pre hidden></pre>';
+  d.querySelector('b').textContent = title; out.appendChild(d);
+  return {
+    ok(msg, detail) { const s = d.querySelector('span'); s.className = 'ok'; s.textContent = '✓ ' + msg; if (detail) { const p = d.querySelector('pre'); p.hidden = false; p.textContent = detail; } },
+    ko(msg, detail) { const s = d.querySelector('span'); s.className = 'ko'; s.textContent = '✗ ' + msg; if (detail) { const p = d.querySelector('pre'); p.hidden = false; p.textContent = detail; } },
+  };
+}
+const errText = e => (e && (e.message || e.toString())) + (e && e.code ? ' (code ' + e.code + ')' : '');
+
+async function step(title, fn) {
+  const l = line(title);
+  try { const r = await fn(); l.ok(r[0], r[1]); return true; }
+  catch (e) { l.ko('échec', errText(e)); return false; }
+}
+
+function loadMaps(key) {
+  return new Promise((ok, ko) => {
+    let authFail = false;
+    window.gm_authFailure = () => { authFail = true; ko(new Error('Google refuse la clé pour Maps JavaScript API (gm_authFailure). Ouvrez la console du navigateur (Cmd+Option+J) : le message Google y donne la raison exacte (RefererNotAllowedMapError, ApiNotActivatedMapError, InvalidKeyMapError, BillingNotEnabledMapError…).')); };
+    window.__ready = () => setTimeout(() => authFail ? null : ok(), 1500);
+    const sc = document.createElement('script');
+    sc.src = 'https://maps.googleapis.com/maps/api/js?key=' + encodeURIComponent(key) + '&v=weekly&loading=async&language=fr&callback=__ready';
+    sc.onerror = () => ko(new Error('script Google Maps injoignable (réseau ou bloqueur de publicité)'));
+    document.head.appendChild(sc);
+  });
+}
+
+document.getElementById('go').onclick = async () => {
+  const key = document.getElementById('k').value.trim();
+  out.innerHTML = '';
+  if (!key) { line('Clé').ko('aucune clé saisie'); return; }
+  line('Page').ok('adresse de cette page : ' + location.origin + location.pathname + ' (la restriction de site de la clé doit l’accepter, par exemple https://jpdu01-jpg.github.io/*)');
+
+  const mapsOk = await step('1. Chargement de Maps JavaScript API', async () => { await loadMaps(key); return ['bibliothèque chargée, clé acceptée']; });
+
+  // Appels directs (sans la bibliothèque) : montrent le message d'erreur complet de Google.
+  await step('2. Places API (New), appel direct « searchNearby »', async () => {
+    const r = await fetch('https://places.googleapis.com/v1/places:searchNearby', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Goog-Api-Key': key, 'X-Goog-FieldMask': 'places.id,places.displayName' },
+      body: JSON.stringify({ includedPrimaryTypes: ['electric_vehicle_charging_station'], maxResultCount: 3, locationRestriction: { circle: { center: { latitude: PT.lat, longitude: PT.lng }, radius: 300 } } }),
+    });
+    const t = await r.text();
+    if (!r.ok) throw new Error('HTTP ' + r.status + ' : ' + t);
+    const j = JSON.parse(t);
+    return [(j.places || []).length + ' lieu(x) trouvé(s)', (j.places || []).map(p => (p.displayName && p.displayName.text) + ' — ' + p.id).join('\n')];
+  });
+
+  if (mapsOk) {
+    await step('3. Places API (New) par la bibliothèque (méthode du planificateur)', async () => {
+      const { Place, SearchNearbyRankPreference } = await google.maps.importLibrary('places');
+      const { places } = await Place.searchNearby({ fields: ['id', 'displayName'], locationRestriction: { center: PT, radius: 300 }, includedPrimaryTypes: ['electric_vehicle_charging_station'], maxResultCount: 3, rankPreference: SearchNearbyRankPreference.DISTANCE });
+      return [places.length + ' lieu(x) trouvé(s)', places.map(p => p.displayName + ' — ' + p.id).join('\n')];
+    });
+    await step('4. Places API (New), recherche par texte', async () => {
+      const { Place } = await google.maps.importLibrary('places');
+      const { places } = await Place.searchByText({ textQuery: 'Superchargeur Tesla Évry', fields: ['id', 'displayName'], locationBias: { center: PT, radius: 2000 }, maxResultCount: 1 });
+      return [places.length + ' lieu(x) trouvé(s)', places.map(p => p.displayName + ' — ' + p.id).join('\n')];
+    });
+    await step('5. Geocoding API par la bibliothèque (secours du planificateur)', async () => {
+      const { Geocoder } = await google.maps.importLibrary('geocoding');
+      const res = await new Geocoder().geocode({ location: PT });
+      return [res.results.length + ' adresse(s) trouvée(s)', res.results.slice(0, 3).map(r => r.formatted_address + ' — ' + r.place_id + ' [' + r.types.join(', ') + ']').join('\n')];
+    });
+  }
+  line('Fin').ok('tests terminés' + (mapsOk ? '' : ' (3 à 5 sautés : la bibliothèque ne s’est pas chargée)'));
+};
+</script>
+</body>
+</html>
