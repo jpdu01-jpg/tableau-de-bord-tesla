@@ -86,7 +86,7 @@ summary{cursor:pointer;color:var(--mute);font-size:13.5px}
 </head>
 <body>
 <header>
-  <h1>Planificateur de trajet <span style="font-size:11px;font-weight:400;opacity:.55">version du 19/12 (17)</span></h1>
+  <h1>Planificateur de trajet <span style="font-size:11px;font-weight:400;opacity:.55">version du 19/12 (18)</span></h1>
   <span class="car">Model Y Grande Autonomie Propulsion</span>
   <span class="spacer"></span>
   <span id="carStatus">Voiture non connectée</span>
@@ -178,8 +178,8 @@ summary{cursor:pointer;color:var(--mute);font-size:13.5px}
 
     <h2>Envoi de toutes les étapes à la Tesla</h2>
     <label for="gKey">Clé API Google Maps</label>
-    <input id="gKey" type="text" autocomplete="off" spellcheck="false" autocapitalize="off" name="google-maps-key" style="-webkit-text-security:disc" placeholder="Clé Google Cloud (Maps JavaScript API + Places API (New) ou Geocoding API)">
-    <p class="hint">La Tesla n'accepte une liste d'étapes que sous forme de lieux Google. Avec cette clé, le planificateur retrouve chaque borne dans Google et envoie tout le trajet d'un coup (8 étapes au plus). Sans clé, les étapes sont envoyées une par une (bandeau « Trajet en cours »). Restreignez la clé au site https://jpdu01-jpg.github.io/* dans Google Cloud.</p>
+    <input id="gKey" type="text" autocomplete="off" spellcheck="false" autocapitalize="off" name="google-maps-key" style="-webkit-text-security:disc" placeholder="Clé Google Cloud (Maps JavaScript API + Places API (New) ; Elevation API en option)">
+    <p class="hint">La Tesla n'accepte une liste d'étapes que sous forme de lieux Google. Avec cette clé, le planificateur retrouve chaque borne dans Google et envoie tout le trajet d'un coup (8 étapes au plus). Sans clé, les étapes sont envoyées une par une (bandeau « Trajet en cours »). Restreignez la clé au site https://jpdu01-jpg.github.io/* dans Google Cloud. Si vous activez aussi « Elevation API », elle sert de relief de secours quand Open-Meteo atteint sa limite gratuite.</p>
 
     <h2>Sauvegarde en ligne</h2>
     <label for="sbUrl">Adresse du Worker de sauvegarde (Cloudflare)</label>
@@ -1162,10 +1162,51 @@ async function omFetch(url, nPoints, label, wait) {
     try { return await fetchJSON(url, null, label, 30000); }
     catch (e) {
       if (attempt >= 3 || (e.status && e.status !== 429 && e.status < 500)) throw e;
+      if (e.status === 429 && /hour|daily|day/i.test(e.message)) throw new Error('limite gratuite horaire ou journalière d’Open-Meteo atteinte, réessayez plus tard (' + e.message + ')');
       if (e.status === 429) omLog.push({ t: Date.now(), n: OM_BUDGET }); // tout le budget de la minute est consommé
       else await sleep(2000 * (attempt + 1));
     }
   }
+}
+/* Relief d'un lot de points (100 au plus). Open-Meteo d'abord, s'il reste du budget cette minute-ci ;
+   sinon (ou s'il refuse : limite par heure ou par jour) une autre source, sans attendre :
+   Google (bibliothèque Maps, si une clé est réglée et que « Elevation API » est activée), puis Open Topo Data
+   (gratuit, 1 requête/s, 1000 par jour). En dernier recours seulement, on attend la minute suivante d'Open-Meteo. */
+const omFree = n => {
+  const now = Date.now();
+  while (omLog.length && now - omLog[0].t > 61000) omLog.shift();
+  return !omLog.length || omLog.reduce((x, e) => x + e.n, 0) + n <= OM_BUDGET;
+};
+let omHardLimit = 0, googleElevOff = false, otdOff = false, otdLast = 0;
+async function elevationFor(c, wait) {
+  const omUrl = `https://api.open-meteo.com/v1/elevation?latitude=${c.map(s => s.lat.toFixed(5)).join(',')}&longitude=${c.map(s => s.lon.toFixed(5)).join(',')}`;
+  if (Date.now() > omHardLimit && omFree(c.length + 60)) { // 60 points gardés pour la météo
+    omLog.push({ t: Date.now(), n: c.length });
+    try { return (await fetchJSON(omUrl, null, 'Relief (Open-Meteo)', 30000)).elevation; }
+    catch (e) {
+      if (e.status === 429) { omLog.push({ t: Date.now(), n: OM_BUDGET }); if (/hour|daily|day/i.test(e.message)) omHardLimit = Date.now() + 3600e3; }
+      else if (e.status && e.status < 500) throw e;
+    }
+  }
+  if (!googleElevOff && /AIza[0-9A-Za-z_-]{35}/.test($('gKey').value)) {
+    try {
+      wait('relief via Google');
+      await loadGoogle();
+      const { ElevationService } = await google.maps.importLibrary('elevation');
+      const r = await new ElevationService().getElevationForLocations({ locations: c.map(s => ({ lat: s.lat, lng: s.lon })) });
+      return r.results.map(x => x.elevation);
+    } catch (e) { googleElevOff = true; } // « Elevation API » non activée : on n'insiste pas
+  }
+  if (!otdOff) {
+    try {
+      const pause = otdLast + 1100 - Date.now(); if (pause > 0) await sleep(pause);
+      otdLast = Date.now();
+      wait('relief via Open Topo Data');
+      const j = await fetchJSON('https://api.opentopodata.org/v1/eudem25m,srtm90m?locations=' + c.map(s => s.lat.toFixed(5) + ',' + s.lon.toFixed(5)).join('|'), null, 'Relief (Open Topo Data)', 20000);
+      if (j.status === 'OK') return j.results.map(x => x.elevation == null ? 0 : x.elevation);
+    } catch (e) { if (e.status === 0 || e.status === 403 || e.status === 429) otdOff = true; }
+  }
+  return (await omFetch(omUrl, c.length, 'Relief (Open-Meteo)', wait)).elevation;
 }
 // Relief mis en mémoire dans le navigateur (le terrain ne change pas) : clé = cellule de ~200 m.
 const ELEV_KEY = 'elev', ELEV_MAX = 25000;
@@ -1187,7 +1228,7 @@ function elevSave() {
 }
 function elevLookup(p) {
   const c = elevLoad(), i = Math.floor(p.lat / 0.002), j = Math.floor(p.lon / 0.002);
-  let best = null, bd = 120; // point connu à moins de 120 m
+  let best = null, bd = 300; // point connu à moins de 300 m (les itinéraires alternatifs partagent ainsi leurs tronçons communs)
   for (let di = -1; di <= 1; di++) for (let dj = -1; dj <= 1; dj++) {
     for (const v of c.get((i + di) + ':' + (j + dj)) || []) {
       const d = hav(p, { lat: v[0], lon: v[1] });
@@ -1197,8 +1238,8 @@ function elevLookup(p) {
   return best;
 }
 async function addElevation(samples, progress) {
-  // Au plus ~450 points interrogés par itinéraire (environ tous les 2 km sur 900 km) ; les autres sont interpolés.
-  const every = Math.max(1, Math.ceil(samples.length / 450));
+  // Au plus ~300 points interrogés par itinéraire (environ tous les 3 km sur 900 km) ; les autres sont interpolés.
+  const every = Math.max(1, Math.ceil(samples.length / 300));
   const keyIdx = [];
   for (let i = 0; i < samples.length; i += every) keyIdx.push(i);
   if (keyIdx[keyIdx.length - 1] !== samples.length - 1) keyIdx.push(samples.length - 1);
@@ -1212,11 +1253,10 @@ async function addElevation(samples, progress) {
   let done = 0;
   progress(0, chunks.length ? chunks.length + ' lots à télécharger' : 'déjà en mémoire');
   for (const c of chunks) {
-    const url = `https://api.open-meteo.com/v1/elevation?latitude=${c.map(s => s.lat.toFixed(5)).join(',')}&longitude=${c.map(s => s.lon.toFixed(5)).join(',')}`;
-    const j = await omFetch(url, c.length, 'Relief (Open-Meteo)', w => progress(done, w));
+    const alts = await elevationFor(c, w => progress(done, w));
     const cache = elevLoad();
     c.forEach((s, i) => {
-      s.alt = j.elevation[i];
+      s.alt = alts[i];
       const k = elevCell(s.lat, s.lon);
       if (!cache.has(k)) cache.set(k, []);
       cache.get(k).push([+s.lat.toFixed(5), +s.lon.toFixed(5), s.alt]);
@@ -2087,7 +2127,11 @@ async function xfCheck(code) {
   try {
     const r = await fetchJSON(url + '/transfert/' + code + '/cle', { headers: auth }, 'Worker de sauvegarde', 15000);
     const digits = await XF.checkDigits(r.cle);
-    xfBox(`<p>L'autre écran affiche-t-il le contrôle <b style="font-size:18px">${digits}</b> ?</p>
+    saveSettings();
+    const cur = LS.get('settings', {}), keys = Object.keys(XF_LABELS);
+    const have = keys.filter(k => cur[k]).map(k => XF_LABELS[k]), miss = keys.filter(k => !cur[k]).map(k => XF_LABELS[k]);
+    xfBox(`<p>Seront envoyés : ${esc(have.join(', ') || 'aucune clé')}.${miss.length ? `<br><span class="bad">Vides sur cet appareil, donc pas envoyés : ${esc(miss.join(', '))}. Recollez-les dans les Réglages avant d'envoyer si besoin.</span>` : ''}</p>
+      <p>L'autre écran affiche-t-il le contrôle <b style="font-size:18px">${digits}</b> ?</p>
       <div class="inline" style="gap:8px"><button class="btn small" id="xfYes">Oui, envoyer mes réglages</button><button class="btn small" id="xfNo">Non, annuler</button></div>`);
     $('xfNo').onclick = () => xfBox('');
     $('xfYes').onclick = async () => {
