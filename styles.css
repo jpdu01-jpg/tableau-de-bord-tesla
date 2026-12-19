@@ -224,6 +224,13 @@ button:active { transform: scale(0.97); }
   background: rgba(5, 7, 10, 0.78); border: 1px solid var(--bord); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
 }
 .nav-dest::before { content: "⚑"; color: var(--bleu-tesla); margin-right: 8px; }
+.nav-haut { gap: 6px; flex-wrap: wrap; }
+.nav-prechauffage {
+  padding: 5px 10px; border-radius: 12px; font-size: clamp(12px, 2.1vh, 16px); white-space: nowrap;
+  background: rgba(5, 7, 10, 0.78); border: 1px solid var(--bord); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+}
+.nav-prechauffage::before { content: "🔋"; margin-right: 6px; }
+.nav-prechauffage[hidden] { display: none; }
 .nav-bas {
   position: absolute; left: 10px; right: 10px; bottom: 28px; display: flex; justify-content: space-between; gap: 8px; /* au-dessus du logo Mapbox (obligatoire) */
   padding: 4px 10px; border-radius: 12px; pointer-events: none;

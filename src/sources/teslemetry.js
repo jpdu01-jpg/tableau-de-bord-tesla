@@ -48,6 +48,27 @@ export async function vehiculesTeslemetry() {
   return Object.entries(m.vehicles || {}).map(([vin, v]) => ({ vin, nom: v.name || 'Tesla', plan: v.plan ?? null }));
 }
 
+/**
+ * Démarre le préchauffage de la batterie pour la recharge rapide (logiciel 2026.44 ou plus, clé virtuelle).
+ * Passe par le relais. Renvoie { ok: true } ou { ok: false, raison } (refus de la voiture, ou erreur réseau).
+ */
+export async function demarrerPrechauffage(vin) {
+  let rep;
+  try {
+    rep = await fetch(url(`/api/1/vehicles/${vin}/custom_command/start_manual_preconditioning`), {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}', signal: AbortSignal.timeout(30000),
+    });
+  } catch {
+    return { ok: false, reseau: true, raison: 'relais injoignable' };
+  }
+  if (rep.status === 404) return { ok: false, raison: 'commande refusée par le relais : recoller relais/teslemetry-worker.js dans Cloudflare' };
+  if (rep.status === 401 || rep.status === 403) return { ok: false, raison: `accès refusé (${rep.status}) : vérifier les droits du jeton Teslemetry` };
+  const corps = await rep.json().catch(() => ({}));
+  if (!rep.ok) return { ok: false, reseau: rep.status >= 500, raison: corps.error || `Teslemetry a répondu ${rep.status}` };
+  const r = corps.response ?? corps;
+  return r.result === false ? { ok: false, raison: r.reason || r.string || '' } : { ok: true };
+}
+
 /** Configuration de streaming Teslemetry de la voiture (gratuit). */
 export const configTeslemetry = (vin) => lireJson(`/api/config/${vin}`);
 
@@ -93,6 +114,7 @@ export function testerFluxTeslemetry(vin) {
  */
 export class TeslaTeslemetry {
   etat = 'connexion';
+  vin = null;
   vitesseGpsKmh = null; // fournie par l'application, sert à deviner l'unité du régulateur
   #es = null;
   #memoire = {};
@@ -120,6 +142,7 @@ export class TeslaTeslemetry {
       return;
     }
     if (this.#arret) return;
+    this.vin = vin;
     this.diag.vin = `…${vin.slice(-4)}`; // seulement la fin du VIN à l'écran
     this.#ouvrir(vin, onData);
   }
@@ -173,6 +196,14 @@ export class TeslaTeslemetry {
       ...navigationDepuisChamps(m.champs),
       t: Date.now(), // horloge du téléphone, comme le GPS
     });
+  }
+
+  /** Préchauffage de la batterie (voir demarrerPrechauffage). */
+  async prechauffer() {
+    if (!this.vin) return { ok: false, reseau: true, raison: 'voiture pas encore connue' };
+    const r = await demarrerPrechauffage(this.vin);
+    this.#noter(r.ok ? 'préchauffage batterie lancé' : `préchauffage refusé : ${r.raison}`);
+    return r;
   }
 
   stop() {

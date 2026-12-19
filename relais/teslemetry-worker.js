@@ -8,7 +8,9 @@
 //     voyage dans la requête, comme si l'app appelait Teslemetry directement ;
 //   - seules les pages de l'app sont acceptées (ORIGINES) et seules quelques adresses sont relayées :
 //     la lecture (CHEMINS) et, pour le planificateur de trajet, deux commandes de navigation : envoyer une
-//     destination ou une liste d'étapes au GPS de la voiture (COMMANDES). Impossible d'ouvrir, de déverrouiller ou de piloter la voiture par ce relais.
+//     destination ou une liste d'étapes au GPS de la voiture ; pour le tableau de bord, démarrer ou arrêter le
+//     préchauffage de la batterie avant une borne rapide non Tesla (COMMANDES). Impossible d'ouvrir, de déverrouiller
+//     ou de piloter la voiture par ce relais.
 
 const ORIGINES = ['https://jpdu01-jpg.github.io', 'http://localhost:8173'];
 const CHEMINS = [
@@ -21,6 +23,7 @@ const CHEMINS = [
 const COMMANDES = [
   /^\/api\/1\/vehicles\/[A-HJ-NPR-Z0-9]{17}\/command\/navigation_gps_request$/, // planificateur : destination GPS
   /^\/api\/1\/vehicles\/[A-HJ-NPR-Z0-9]{17}\/command\/navigation_waypoints_request$/, // planificateur : liste d'étapes
+  /^\/api\/1\/vehicles\/[A-HJ-NPR-Z0-9]{17}\/custom_command\/(start|stop)_manual_preconditioning$/, // tableau de bord : préchauffage batterie
 ];
 
 export default {

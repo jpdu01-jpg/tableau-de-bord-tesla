@@ -18,6 +18,7 @@ import { sauvegardeConfiguree, derniereSauvegarde, lireAdresseSauvegarde, enregi
 import { construire, afficher, afficherModeNavigation, afficherHistorique } from './ui.js';
 import { suivreZoneDanger } from './lib/radars.js';
 import { stationsProches } from './lib/stations.js';
+import { deciderPrechauffage, texteRefus } from './lib/prechauffage.js';
 import { debloquerSon, sonZoneDanger } from './son.js';
 
 const params = new URLSearchParams(location.search);
@@ -63,6 +64,8 @@ const etat = {
   parque: null,
   dernierRapport: null, // dernier rapport de boîte connu (boîtier, Teslemetry ; 'P' aussi voiture endormie)
   radarZone: null, // numéro du radar dont la zone de danger est ouverte (null : aucune)
+  // Préchauffage batterie avant une borne non Tesla : destinations déjà traitées, dernier message, prochain essai
+  prechauffage: { faites: new Set(), cle: null, message: null, essaiApres: 0, enCours: false },
 };
 
 // Le boîtier Teslogic émet plusieurs fois par seconde : au-delà de 3 s sans rien, on revient aux autres sources.
@@ -172,10 +175,43 @@ function surTesla(d) {
   const avaitDestination = navigationActive(etat.nav);
   for (const c of CHAMPS_NAV) if (c in d) etat.nav[c] = d[c];
   if ('minutesArrivee' in d) etat.navRecueLe = d.t;
+  if ('minutesArrivee' in d || 'destinationPos' in d) verifierPrechauffage(d.t);
   const bascule = basculeAuto(avaitDestination, navigationActive(etat.nav));
   if (bascule) changerModeNavigation(bascule === 'ouvrir');
   etat.derniereTesla = d.t;
   planifierAffichage();
+}
+
+// Préchauffage de la batterie : la voiture le fait seule vers un Superchargeur, pas vers Electra, Ionity…
+// Quand le prochain arrêt est une borne non Tesla et que l'arrivée approche, on le demande, une fois par borne.
+function verifierPrechauffage(t) {
+  const pc = etat.prechauffage;
+  const nav = etat.nav;
+  const decision = navigationActive(nav) ? deciderPrechauffage({
+    destinationPos: nav.destinationPos, destinationNom: nav.destinationNom,
+    minutesArrivee: nav.minutesArrivee, temperatureC: etat.meteo?.temperature,
+  }, bornes, pc.faites) : null;
+  if (!decision) {
+    pc.cle = null;
+    return;
+  }
+  if (decision.cle !== pc.cle) [pc.cle, pc.message] = [decision.cle, null];
+  if (decision.action === 'attendre') pc.message = `Préchauffage ${decision.borne.nom} dans ${Math.round(decision.dansMin)} min`;
+  if (decision.action !== 'demarrer' || pc.enCours || t < pc.essaiApres) return;
+  if (!tesla.prechauffer) { // mode démo : pas de commande envoyée
+    pc.faites.add(decision.cle);
+    pc.message = `Préchauffage ${decision.borne.nom} lancé (démo)`;
+    return;
+  }
+  pc.enCours = true;
+  pc.message = `Préchauffage ${decision.borne.nom} : envoi…`;
+  tesla.prechauffer().then((r) => {
+    pc.enCours = false;
+    if (r.ok || !r.reseau) pc.faites.add(decision.cle); // refus de la voiture : on ne réessaie pas
+    else pc.essaiApres = Date.now() + 60000; // réseau : nouvel essai dans 1 min
+    pc.message = r.ok ? `Préchauffage ${decision.borne.nom} lancé` : `Préchauffage impossible : ${texteRefus(r.raison)}`;
+    planifierAffichage();
+  });
 }
 
 // Écran partagé carte + compteurs. Toucher l'écran bascule ; une destination saisie dans la Tesla l'ouvre.
@@ -244,6 +280,7 @@ function calculerEcran() {
       // les minutes restantes arrivent au plus une fois par minute : on décompte le temps écoulé depuis
       minutesArrivee: etat.nav.minutesArrivee == null ? null : Math.max(0, etat.nav.minutesArrivee - (maintenant - etat.navRecueLe) / 60000),
       heureArrivee: heureArrivee(etat.navRecueLe, etat.nav.minutesArrivee),
+      prechauffage: etat.prechauffage.cle ? etat.prechauffage.message : null,
     },
     carte: { position: p, cap: p?.heading, vitesseKmh: speedKmh, trace: etat.nav.trace, destinationPos: etat.nav.destinationPos,
       stations: stationsProches(bornes, p) },

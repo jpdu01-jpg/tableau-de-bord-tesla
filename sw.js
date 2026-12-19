@@ -1,7 +1,7 @@
 // Service worker : permet d'ouvrir l'application même sans réseau (zones blanches sur autoroute).
 // Stratégie « réseau d'abord » pour les fichiers de l'app : la dernière version est toujours utilisée
 // quand le réseau est là, la copie locale sert de secours. Les données (cartes, météo) ne sont jamais mises en cache.
-const CACHE = 'tableau-de-bord-v35';
+const CACHE = 'tableau-de-bord-v36';
 const FICHIERS = [
   './', 'index.html', 'styles.css', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-180.png',
   'src/app.js', 'src/ui.js', 'src/lib/geo.js', 'src/lib/maxspeed.js', 'src/lib/trip.js', 'src/lib/wind.js',
@@ -9,7 +9,7 @@ const FICHIERS = [
   'src/sources/simulation.js', 'src/sources/route-demo.js', 'src/lib/mapbox.js', 'src/sources/mapboxLimit.js',
   'src/lib/teslaStream.js', 'src/lib/navigation.js', 'src/carte.js', 'src/lib/format.js', 'src/lib/can.js', 'src/sources/teslogic.js', 'src/lib/teslemetry.js', 'src/sources/teslemetry.js', 'src/lib/historique.js', 'src/lib/sauvegarde.js', 'src/sources/sauvegarde.js', 'historique.html', 'src/historique-page.js',
   'src/lib/radars.js', 'src/son.js', 'data/radars.json',
-  'src/lib/stations.js', 'data/bornes.json',
+  'src/lib/stations.js', 'data/bornes.json', 'src/lib/prechauffage.js',
 ];
 
 self.addEventListener('install', (e) => {

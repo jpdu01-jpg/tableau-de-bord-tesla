@@ -173,6 +173,8 @@ export function afficher(e) {
   $('nav-trafic-bloc').classList.toggle('retard', (n.retardTraficMin ?? 0) >= 5);
   $('nav-batterie').textContent = nombre(n.batterieArriveePct);
   $('nav-bas').hidden = !n.active;
+  $('nav-prechauffage').hidden = !n.prechauffage; // préchauffage batterie avant une borne non Tesla
+  $('nav-prechauffage').textContent = n.prechauffage || '';
   if (modeNavigation) majCarte(e.carte);
 
   // Diagnostic du flux Tesla

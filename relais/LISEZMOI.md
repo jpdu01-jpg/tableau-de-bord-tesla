@@ -5,8 +5,9 @@ gratuitement chez Cloudflare, transmet les requêtes de l'app à Teslemetry et a
 
 Il ne contient aucun secret : le jeton Teslemetry reste dans l'app. Il n'accepte que les pages de l'app et ne
 relaie que la lecture (véhicules, configuration, flux, télémétrie en cache) et deux commandes de navigation,
-utilisées par le planificateur de trajet : envoyer une destination ou une liste d'étapes au GPS de la voiture.
-Aucune autre commande n'est possible.
+utilisées par le planificateur de trajet : envoyer une destination ou une liste d'étapes au GPS de la voiture,
+ainsi que le démarrage et l'arrêt du préchauffage de la batterie, utilisés par le tableau de bord avant une borne
+rapide non Tesla. Aucune autre commande n'est possible.
 
 ## Mise à jour du relais
 
