@@ -20,7 +20,7 @@ pre{white-space:pre-wrap;word-break:break-word;background:#1b2327;padding:8px;bo
 <h1>Test de la clé Google</h1>
 <p class="hint">Cette page essaie, une par une, les fonctions Google dont le planificateur a besoin, et affiche la réponse exacte de Google. Elle reprend la clé enregistrée dans les Réglages du planificateur (dans ce navigateur) ; vous pouvez aussi en coller une autre. La clé n'est envoyée qu'à Google.</p>
 <label for="k">Clé API Google</label>
-<input id="k" type="password" autocomplete="off">
+<input id="k" type="text" autocomplete="off" spellcheck="false" autocapitalize="off" style="-webkit-text-security:disc">
 <button id="go">Lancer les tests</button>
 <div id="out"></div>
 <p class="hint">Point de test : Superchargeur d'Évry-Courcouronnes (48,6159 ; 2,42386). Une ligne verte = la fonction marche. Copiez les lignes rouges pour Claude.</p>
@@ -60,10 +60,12 @@ function loadMaps(key) {
 }
 
 document.getElementById('go').onclick = async () => {
-  const raw = document.getElementById('k').value, key = raw.replace(/[^A-Za-z0-9_-]/g, '');
+  const raw = document.getElementById('k').value, m = raw.match(/AIza[0-9A-Za-z_-]{35}/), key = m ? m[0] : raw.trim();
   out.innerHTML = '';
   if (!key) { line('Clé').ko('aucune clé saisie'); return; }
-  if (raw.trim() !== key) line('Clé').ko('la clé contenait ' + (raw.trim().length - key.length) + ' caractère(s) invisible(s) ou en trop, retiré(s) pour ce test : recollez-la proprement dans les Réglages');
+  if (!m) line('Clé').ko('ce texte n’est pas une clé Google : ' + raw.trim().length + ' caractères, commence par « ' + raw.trim().slice(0, 4) + ' » (une clé commence par AIza et fait 39 caractères)');
+  else if (raw.trim() !== key) line('Clé').ko('la clé est entourée de ' + (raw.trim().length - key.length) + ' caractère(s) en trop : recollez-la proprement dans les Réglages');
+  else line('Clé').ok('format correct (AIza…' + key.slice(-3) + ', 39 caractères)');
   line('Page').ok('adresse de cette page : ' + location.origin + location.pathname + ' (la restriction de site de la clé doit l’accepter, par exemple https://jpdu01-jpg.github.io/*)');
 
   const mapsOk = await step('1. Chargement de Maps JavaScript API', async () => { await loadMaps(key); return ['bibliothèque chargée, clé acceptée']; });

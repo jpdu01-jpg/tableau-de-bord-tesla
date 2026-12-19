@@ -86,7 +86,7 @@ summary{cursor:pointer;color:var(--mute);font-size:13.5px}
 </head>
 <body>
 <header>
-  <h1>Planificateur de trajet <span style="font-size:11px;font-weight:400;opacity:.55">version du 19/12 (14)</span></h1>
+  <h1>Planificateur de trajet <span style="font-size:11px;font-weight:400;opacity:.55">version du 19/12 (15)</span></h1>
   <span class="car">Model Y Grande Autonomie Propulsion</span>
   <span class="spacer"></span>
   <span id="carStatus">Voiture non connectée</span>
@@ -173,7 +173,7 @@ summary{cursor:pointer;color:var(--mute);font-size:13.5px}
 
     <h2>Envoi de toutes les étapes à la Tesla</h2>
     <label for="gKey">Clé API Google Maps</label>
-    <input id="gKey" type="password" autocomplete="off" placeholder="Clé Google Cloud (Maps JavaScript API + Places API (New) ou Geocoding API)">
+    <input id="gKey" type="text" autocomplete="off" spellcheck="false" autocapitalize="off" name="google-maps-key" style="-webkit-text-security:disc" placeholder="Clé Google Cloud (Maps JavaScript API + Places API (New) ou Geocoding API)">
     <p class="hint">La Tesla n'accepte une liste d'étapes que sous forme de lieux Google. Avec cette clé, le planificateur retrouve chaque borne dans Google et envoie tout le trajet d'un coup (8 étapes au plus). Sans clé, les étapes sont envoyées une par une (bandeau « Trajet en cours »). Restreignez la clé au site https://jpdu01-jpg.github.io/* dans Google Cloud.</p>
 
     <h2>Recharge</h2>
@@ -1657,16 +1657,21 @@ async function sendTripStep(idx, btn) {
    la bibliothèque Places de Google Maps (clé saisie dans les Réglages). */
 // Une clé Google ne contient que des lettres, chiffres, « - » et « _ » : on retire un éventuel caractère invisible
 // ou typographique collé avec elle (il fait échouer les appels de Google : « non ISO-8859-1 code point »).
-const googleKey = () => $('gKey').value.replace(/[^A-Za-z0-9_-]/g, '');
+const googleKey = () => {
+  const v = $('gKey').value, m = v.match(/AIza[0-9A-Za-z_-]{35}/);
+  if (!m) throw new Error('la case « Clé API Google Maps » ne contient pas de clé Google (' + v.trim().length + ' caractères ; une clé commence par AIza et en fait 39). Votre navigateur l’a peut-être remplie avec un mot de passe enregistré : recollez la clé.');
+  return m[0];
+};
 let gLoading = null;
 window.gm_authFailure = () => alert('Clé Google Maps refusée : vérifiez qu’elle autorise ce site (https://jpdu01-jpg.github.io/*) et que « Maps JavaScript API » et « Places API (New) » sont activées.');
 function loadGoogle() {
   if (window.google && google.maps && google.maps.importLibrary) return Promise.resolve();
   if (gLoading) return gLoading;
+  const key = googleKey();
   gLoading = new Promise((ok, ko) => {
     window.__gmapsReady = ok;
     const sc = document.createElement('script');
-    sc.src = 'https://maps.googleapis.com/maps/api/js?key=' + encodeURIComponent(googleKey()) + '&v=weekly&loading=async&language=fr&callback=__gmapsReady';
+    sc.src = 'https://maps.googleapis.com/maps/api/js?key=' + encodeURIComponent(key) + '&v=weekly&loading=async&language=fr&callback=__gmapsReady';
     sc.async = true;
     sc.onerror = () => { gLoading = null; ko(new Error('Google Maps injoignable')); };
     document.head.appendChild(sc);
