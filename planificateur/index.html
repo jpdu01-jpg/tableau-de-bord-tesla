@@ -68,6 +68,11 @@ button.small{min-height:34px;padding:5px 10px;font-size:13px}
 .gmap{color:inherit;text-decoration:underline dotted;text-underline-offset:2px}.gmap:hover{color:var(--t1,#3d9bff)}
 .badge{font-size:11px;padding:1px 6px;border-radius:10px;border:1px solid var(--line);color:var(--mute);white-space:nowrap}
 .warn{color:var(--warn)}.bad{color:var(--bad)}.ok{color:var(--ok)}
+.amen{margin-top:6px;padding:6px 8px;border:1px solid var(--line);border-radius:8px;font-size:12.5px}
+.amen-row{display:grid;grid-template-columns:22px minmax(0,1fr);gap:4px;padding:2px 0}
+.amen-ic{font-size:15px;line-height:18px}
+.amen-it{display:block}
+.amen a{color:inherit;text-decoration:underline dotted;text-underline-offset:2px}
 table{width:100%;border-collapse:collapse;font-size:13px;margin-top:8px}
 th,td{text-align:left;padding:5px 4px;border-bottom:1px solid var(--line)}
 th{color:var(--mute);font-weight:500}
@@ -86,7 +91,7 @@ summary{cursor:pointer;color:var(--mute);font-size:13.5px}
 </head>
 <body>
 <header>
-  <h1>Planificateur de trajet <span style="font-size:11px;font-weight:400;opacity:.55">version du 19/12 (20)</span></h1>
+  <h1>Planificateur de trajet <span style="font-size:11px;font-weight:400;opacity:.55">version du 20/12 (21)</span></h1>
   <span class="car">Model Y Grande Autonomie Propulsion</span>
   <span class="spacer"></span>
   <span id="carStatus">Voiture non connectée</span>
@@ -1709,6 +1714,7 @@ function renderResults(keepView) {
   $('results').querySelectorAll('[data-sendorder]').forEach(btn => btn.onclick = () => sendAllByOrder(currentPlan.results[currentPlan.sel], btn));
   $('results').querySelectorAll('[data-sendall]').forEach(btn => btn.onclick = () => sendAllViaGoogle(currentPlan.results[currentPlan.sel], btn));
   $('results').querySelectorAll('[data-sendtrip]').forEach(btn => btn.onclick = () => sendTripToCar(currentPlan.results[currentPlan.sel], btn));
+  $('results').querySelectorAll('[data-amen]').forEach(btn => btn.onclick = () => toggleAmenities(currentPlan.results[currentPlan.sel], +btn.dataset.amen));
   $('results').querySelectorAll('[data-act]').forEach(btn => btn.onclick = () => editAction(btn.dataset.act, btn.dataset.k, btn.dataset.id));
   drawChart();
   map.invalidateSize();
@@ -1856,11 +1862,123 @@ function renderStops(r) {
     return `<li><span class="dot tier${c.tier}"></span><div><b>${gmapLink(c)}</b> <span class="badge">${esc(c.net)} · ${Math.round(c.powerKW)} kW</span><br>
       <span class="hint">km ${(c.d / 1000).toFixed(0)} · arrivée ${fmtTime(at)} à ${Math.round(st.arriveSoc)} % → ${Math.round(st.departSoc)} %${c.offsetM > 600 ? ' · détour ' + st.detour.km.toFixed(1) + ' km' : ''}</span>
       ${st.arriveSoc < r.pp.minArriveCharger - 0.5 ? `<br><span class="${st.arriveSoc <= 0 ? 'bad' : 'warn'}">Arrivée sous la réserve de ${r.pp.minArriveCharger} %</span>` : ''}
-      <div class="inline" style="gap:6px;margin-top:4px"><button class="btn small" data-act="change" data-k="${k}">Changer</button><button class="btn small" data-act="remove" data-k="${k}">Retirer</button><button class="btn small" data-send="1" data-lat="${c.lat}" data-lon="${c.lon}">Envoyer</button></div>
+      <div class="inline" style="gap:6px;margin-top:4px"><button class="btn small" data-act="change" data-k="${k}">Changer</button><button class="btn small" data-act="remove" data-k="${k}">Retirer</button><button class="btn small" data-send="1" data-lat="${c.lat}" data-lon="${c.lon}">Envoyer</button><button class="btn small" data-amen="${k}">${amenState[c.id] && amenState[c.id].open && amenState[c.id].st !== 'err' ? 'Masquer les commodités' : 'Commodités'}</button></div>
+      ${renderAmenities(r, k)}
       ${currentPlan.editing === 'stop' + k ? renderChoices(r, st.charger.d, 'replace', k) : ''}</div>
       <div style="text-align:right"><b>${fmtDur(st.chargeMin)}</b>${cc ? `<br><b>${fmtEur(cc.stops[k].eur)}</b><br><span class="hint" style="font-size:11px">${cc.stops[k].kWh.toFixed(0)} kWh × ${cc.stops[k].ppk.toFixed(2).replace('.', ',')} €${cc.stops[k].note ? '<br>' + esc(cc.stops[k].note) : ''}</span>` : ''}</div></li>`;
   }).join('');
   return `<ul class="stops">${items || (r.plan.manual && !r.plan.feasible ? '' : '<li><span></span><span class="ok">Aucune recharge nécessaire</span><span></span></li>')}</ul>`;
+}
+/* ---------- Commodités près des bornes (Google Places si la clé est remplie, sinon OpenStreetMap) ---------- */
+const AMEN_R = 500, AMEN_TTL = 7 * 864e5;
+const AMEN_CAT = {
+  restaurant: ['🍽️', 'Restaurant'], fast: ['🍔', 'Restauration rapide'], cafe: ['☕', 'Café'], bakery: ['🥐', 'Boulangerie'],
+  shop: ['🛒', 'Courses'], mall: ['🛍️', 'Centre commercial'], wc: ['🚻', 'Toilettes'], hotel: ['🏨', 'Hôtel'], play: ['🛝', 'Aire de jeux'],
+};
+const G_TYPES = { restaurant: 'restaurant', fast_food_restaurant: 'fast', cafe: 'cafe', coffee_shop: 'cafe', bakery: 'bakery', supermarket: 'shop', grocery_store: 'shop', convenience_store: 'shop', shopping_mall: 'mall', public_bathroom: 'wc', hotel: 'hotel', playground: 'play' };
+const amenState = {}; // id de borne → { st: 'load' | 'ok' | 'err', items, src, msg, open }
+function amenCache() { try { return JSON.parse(localStorage.getItem('amenCache') || '{}'); } catch (e) { return {}; } }
+function amenSave(id, v) {
+  const c = amenCache(), now = Date.now();
+  for (const k in c) if (now - c[k].t > AMEN_TTL) delete c[k];
+  c[id] = Object.assign({ t: now }, v);
+  try { localStorage.setItem('amenCache', JSON.stringify(c)); } catch (e) { }
+}
+// Ouvert à l'instant ms ? periods au format Google : open/close = { day 0 (dimanche)…6, hour, minute }.
+// Renvoie { open: true|false|null, closeMin: minutes avant fermeture }.
+function openAt(periods, ms) {
+  if (!periods || !periods.length) return { open: null };
+  const d = new Date(ms), W = 7 * 1440, now = d.getDay() * 1440 + d.getHours() * 60 + d.getMinutes();
+  for (const p of periods) {
+    if (!p.open) continue;
+    if (!p.close) return { open: true, closeMin: Infinity }; // ouvert 24 h/24
+    const o = p.open.day * 1440 + p.open.hour * 60 + (p.open.minute || 0);
+    let c = p.close.day * 1440 + p.close.hour * 60 + (p.close.minute || 0);
+    if (c <= o) c += W;
+    for (const t of [now, now + W]) if (t >= o && t < c) return { open: true, closeMin: c - t };
+  }
+  return { open: false };
+}
+async function amenGoogle(c) {
+  await loadGoogle();
+  const { Place, SearchNearbyRankPreference } = await google.maps.importLibrary('places');
+  const { places } = await Place.searchNearby({
+    fields: ['id', 'displayName', 'primaryType', 'types', 'location', 'rating', 'userRatingCount', 'regularOpeningHours', 'googleMapsURI'],
+    locationRestriction: { center: { lat: c.lat, lng: c.lon }, radius: AMEN_R },
+    includedTypes: Object.keys(G_TYPES), maxResultCount: 20, rankPreference: SearchNearbyRankPreference.DISTANCE,
+  });
+  return (places || []).map(p => {
+    const t = [p.primaryType].concat(p.types || []).find(x => G_TYPES[x]);
+    const per = p.regularOpeningHours && p.regularOpeningHours.periods;
+    return {
+      cat: G_TYPES[t] || 'shop', name: p.displayName || '', lat: p.location.lat(), lon: p.location.lng(),
+      rating: p.rating || null, n: p.userRatingCount || 0, url: p.googleMapsURI || '',
+      periods: per ? per.map(x => ({ open: x.open && { day: x.open.day, hour: x.open.hour, minute: x.open.minute }, close: x.close && { day: x.close.day, hour: x.close.hour, minute: x.close.minute } })) : null,
+    };
+  });
+}
+async function amenOSM(c) {
+  const a = `(around:${AMEN_R},${c.lat},${c.lon})`;
+  const q = `[out:json][timeout:25];(nwr["amenity"~"^(restaurant|fast_food|cafe|toilets)$"]${a};nwr["shop"~"^(supermarket|convenience|bakery|mall)$"]${a};nwr["tourism"="hotel"]${a};nwr["leisure"="playground"]${a};);out center tags 60;`;
+  const j = await overpass(q);
+  const map = { restaurant: 'restaurant', fast_food: 'fast', cafe: 'cafe', toilets: 'wc', supermarket: 'shop', convenience: 'shop', bakery: 'bakery', mall: 'mall', hotel: 'hotel', playground: 'play' };
+  return (j.elements || []).map(el => {
+    const t = el.tags || {}, lat = el.lat != null ? el.lat : el.center && el.center.lat, lon = el.lon != null ? el.lon : el.center && el.center.lon;
+    const cat = map[t.amenity] || map[t.shop] || map[t.tourism] || map[t.leisure];
+    if (!cat || lat == null) return null;
+    return { cat, name: t.name || t.brand || (cat === 'wc' ? (t.fee === 'yes' ? 'payantes' : '') : ''), lat, lon, hours: t.opening_hours || '', url: `https://www.openstreetmap.org/${el.type}/${el.id}` };
+  }).filter(Boolean);
+}
+async function loadAmenities(c) {
+  const useG = /AIza[0-9A-Za-z_-]{35}/.test($('gKey').value) && !placesDenied;
+  const key = (useG ? 'g:' : 'o:') + c.id, hit = amenCache()[key];
+  if (hit) { amenState[c.id] = { st: 'ok', items: hit.items, src: hit.src, open: true }; return; }
+  amenState[c.id] = { st: 'load', open: true };
+  renderResults(true);
+  let items, src;
+  try {
+    if (useG) {
+      try { items = await amenGoogle(c); src = 'Google'; }
+      catch (e) { if (!/PERMISSION_DENIED|REQUEST_DENIED|not authorized|not activated/i.test(e && e.message || '')) throw e; placesDenied = true; }
+    }
+    if (!items) { items = await amenOSM(c); src = 'OpenStreetMap'; }
+    items.forEach(x => x.m = Math.round(hav(c, x)));
+    items.sort((a, b) => a.m - b.m);
+    amenSave((src === 'Google' ? 'g:' : 'o:') + c.id, { items, src });
+    amenState[c.id] = { st: 'ok', items, src, open: true };
+  } catch (e) {
+    amenState[c.id] = { st: 'err', msg: (e && e.message || String(e)), open: true };
+  }
+  renderResults(true);
+}
+function toggleAmenities(r, k) {
+  const c = r.plan.stops[k].charger, s = amenState[c.id];
+  if (s && s.st !== 'err') { s.open = !s.open; renderResults(true); return; }
+  loadAmenities(c);
+}
+function renderAmenities(r, k) {
+  const st = r.plan.stops[k], c = st.charger, s = amenState[c.id];
+  if (!s || !s.open) return '';
+  if (s.st === 'load') return '<div class="amen hint">Recherche des commodités à moins de 500 m…</div>';
+  if (s.st === 'err') return `<div class="amen warn">Commodités indisponibles : ${esc(s.msg)}</div>`;
+  if (!s.items.length) return '<div class="amen hint">Aucune commodité connue à moins de 500 m de la borne.</div>';
+  const arr = r.sum.timeAt(c.d), stayMin = st.chargeMin + r.pp.stopOverheadMin;
+  const groups = {};
+  for (const x of s.items) (groups[x.cat] = groups[x.cat] || []).push(x);
+  const order = Object.keys(AMEN_CAT).filter(g => groups[g]);
+  const rows = order.map(g => {
+    const list = groups[g].slice(0, 3).map(x => {
+      const o = x.periods ? openAt(x.periods, arr) : { open: null };
+      const state = o.open === true ? (o.closeMin < stayMin ? `<span class="warn">ferme dans ${Math.round(o.closeMin)} min</span>` : '<span class="ok">ouvert</span>')
+        : o.open === false ? '<span class="bad">fermé</span>' : (x.hours ? `<span title="${esc(x.hours)}">horaires : ${esc(x.hours.length > 28 ? x.hours.slice(0, 28) + '…' : x.hours)}</span>` : '');
+      const nm = x.name || AMEN_CAT[g][1];
+      return `<span class="amen-it">${x.url ? `<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(nm)}</a>` : esc(nm)} · ${x.m} m${x.rating ? ' · ★ ' + x.rating.toFixed(1).replace('.', ',') : ''}${state ? ' · ' + state : ''}</span>`;
+    }).join('');
+    const more = groups[g].length > 3 ? ` <span class="hint">+${groups[g].length - 3}</span>` : '';
+    return `<div class="amen-row"><span class="amen-ic" title="${AMEN_CAT[g][1]}">${AMEN_CAT[g][0]}</span><div>${list}${more}</div></div>`;
+  }).join('');
+  const noWc = !groups.wc ? '<div class="hint" style="margin:2px 0 0">Pas de toilettes publiques répertoriées : celles des restaurants ou cafés ouverts restent possibles.</div>' : '';
+  return `<div class="amen">${rows}${noWc}<div class="hint" style="margin:4px 0 0;font-size:11px">À moins de 500 m à vol d’oiseau · ouvert/fermé à l’arrivée prévue (${fmtTime(arr)}) · source ${s.src}</div></div>`;
 }
 // Batterie estimée en arrivant au point d (m), avec les arrêts retenus avant lui.
 function socAt(r, d) {
