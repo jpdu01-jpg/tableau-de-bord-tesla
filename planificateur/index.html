@@ -41,10 +41,10 @@ input[type=checkbox]{width:auto;min-height:0}
 .ac li:hover,.ac li.sel{background:#26323a}
 .inline{display:flex;gap:6px;align-items:center}
 .inline input{flex:1}
-button.btn{font:600 15px Inter,sans-serif;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:9px 12px;min-height:42px;cursor:pointer}
-button.btn:hover{border-color:var(--acc)}
+button.btn,a.btn{font:600 15px Inter,sans-serif;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:9px 12px;min-height:42px;cursor:pointer}
+button.btn:hover,a.btn:hover{border-color:var(--acc)}
 button.primary{background:var(--acc);border-color:var(--acc);color:#fff;width:100%;margin-top:16px;font-size:16px}
-button.small{min-height:34px;padding:5px 10px;font-size:13px}
+button.small,a.small{min-height:34px;padding:5px 10px;font-size:13px}
 .seg{display:flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
 .seg button{flex:1;border:0;background:var(--card);color:var(--mute);padding:8px;font:600 14px Inter,sans-serif;cursor:pointer;min-height:40px}
 .seg button.on{background:#26323a;color:var(--ink)}
@@ -91,7 +91,7 @@ summary{cursor:pointer;color:var(--mute);font-size:13.5px}
 </head>
 <body>
 <header>
-  <h1>Planificateur de trajet <span style="font-size:11px;font-weight:400;opacity:.55">version du 20/12 (21)</span></h1>
+  <h1>Planificateur de trajet <span style="font-size:11px;font-weight:400;opacity:.55">version du 20/12 (22)</span></h1>
   <span class="car">Model Y Grande Autonomie Propulsion</span>
   <span class="spacer"></span>
   <span id="carStatus">Voiture non connectée</span>
@@ -2021,7 +2021,7 @@ function renderChoices(r, aroundD, mode, k) {
   return `<ul class="stops" style="margin-top:6px">${list.map(c => {
     const delta = aroundD != null ? (c.d - aroundD) / 1000 : null;
     return `<li><span class="dot tier${c.tier}"></span><div>${gmapLink(c)} <span class="badge">${esc(c.net)} · ${Math.round(c.powerKW)} kW</span><br><span class="hint">km ${(c.d / 1000).toFixed(0)}${delta != null ? ' (' + (delta >= 0 ? '+' : '') + delta.toFixed(0) + ' km)' : ''}${c.offsetM > 600 ? ' · à ' + (c.offsetM / 1000).toFixed(1) + ' km du tracé' : ''}</span></div>
-      <div><button class="btn small" data-act="${mode}" data-k="${k == null ? '' : k}" data-id="${esc(c.id)}">Choisir</button></div></li>`;
+      <div style="display:flex;flex-direction:column;gap:4px"><button class="btn small" data-act="${mode}" data-k="${k == null ? '' : k}" data-id="${esc(c.id)}">Choisir</button><a class="btn small" style="text-align:center;text-decoration:none;display:flex;align-items:center;justify-content:center;box-sizing:border-box" href="${gmapUrl(c)}" target="_blank" rel="noopener" title="Voir sur Google Maps">Google Maps</a></div></li>`;
   }).join('')}</ul>`;
 }
 function renderEditTools(r) {
