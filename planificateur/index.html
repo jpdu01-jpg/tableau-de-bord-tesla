@@ -91,7 +91,7 @@ summary{cursor:pointer;color:var(--mute);font-size:13.5px}
 </head>
 <body>
 <header>
-  <h1>Planificateur de trajet <span style="font-size:11px;font-weight:400;opacity:.55">version du 20/12 (22)</span></h1>
+  <h1>Planificateur de trajet <span style="font-size:11px;font-weight:400;opacity:.55">version du 20/12 (23)</span></h1>
   <span class="car">Model Y Grande Autonomie Propulsion</span>
   <span class="spacer"></span>
   <span id="carStatus">Voiture non connectée</span>
@@ -615,11 +615,16 @@ summary{cursor:pointer;color:var(--mute);font-size:13.5px}
       const km = 2 * (c.offsetM || 0) * 1.3 / 1000;
       return { km, kWh: km * 0.17, min: km / (p.detourKmh || 45) * 60 };
     };
+    // p.forcedIds : bornes imposées (arrêts gardés) ; p.targets : { id: % } charge visée à cet arrêt
+    const forced = new Set(p.forcedIds || []), targets = p.targets || {};
     const nodes = [{ kind: 'start', d: 0 }]
-      .concat(chargers.filter(c => c.tier < 3 || p.allowTier3).slice().sort((a, b) => a.d - b.d)
+      .concat(chargers.filter(c => c.tier < 3 || p.allowTier3 || forced.has(c.id)).slice().sort((a, b) => a.d - b.d)
         .map(c => Object.assign({ kind: 'charger' }, c)))
       .concat([{ kind: 'end', d: p.totalM }]);
     const n = nodes.length;
+    // nextForced[i] = indice du prochain nœud imposé après i (on ne peut pas le sauter)
+    const nextForced = new Array(n).fill(n - 1);
+    for (let i = n - 2; i >= 0; i--) nextForced[i] = forced.has(nodes[i + 1].id) && nodes[i + 1].kind === 'charger' ? i + 1 : nextForced[i + 1];
     // best[i] = { cost, arr (SoC à l'arrivée), prev, depart }
     const best = new Array(n).fill(null);
     best[0] = { cost: 0, arr: p.startSoc, prev: -1 };
@@ -628,7 +633,7 @@ summary{cursor:pointer;color:var(--mute);font-size:13.5px}
       if (!bi) continue;
       const ni = nodes[i];
       const dI = ni.kind === 'charger' ? detour(ni) : { kWh: 0, min: 0 };
-      for (let j = i + 1; j < n; j++) {
+      for (let j = i + 1; j <= nextForced[i]; j++) {
         const nj = nodes[j];
         const dJ = nj.kind === 'charger' ? detour(nj) : { kWh: 0, min: 0 };
         // énergie: moitié du détour en sortie de i, moitié en entrée de j
@@ -638,6 +643,12 @@ summary{cursor:pointer;color:var(--mute);font-size:13.5px}
         if (ni.kind === 'start') {
           depart = bi.arr;
           if (depart - need < minArr) continue;
+        } else if (targets[ni.id] != null) {
+          // charge choisie par l'utilisateur à cet arrêt (ex. pause repas)
+          depart = Math.max(bi.arr, targets[ni.id]);
+          if (depart - need < minArr) continue;
+          chargeMin = chargeMinutes(bi.arr, depart, ni.powerKW, p);
+          cost += chargeMin + p.stopOverheadMin + dI.min + (p.tierPenaltyMin[ni.tier] || 0);
         } else {
           depart = Math.max(bi.arr, minArr + need);
           if (depart > p.maxCharge + 1e-9) {
@@ -696,7 +707,8 @@ summary{cursor:pointer;color:var(--mute);font-size:13.5px}
     for (let i = 1; i < pts.length - 1; i++) {
       const c = pts[i].c, n = need(i);
       const minNext = i + 1 === pts.length - 1 ? p.minArriveDest : p.minArriveCharger;
-      const depart = Math.max(soc, Math.min(p.maxCharge, minNext + n));
+      const tg = p.targets && p.targets[c.id];
+      const depart = tg != null ? Math.max(soc, tg) : Math.max(soc, Math.min(p.maxCharge, minNext + n));
       const chargeMin = chargeMinutes(soc, depart, c.powerKW, p);
       const d = det(c);
       stops.push({ charger: c, arriveSoc: soc, departSoc: depart, chargeMin, detour: d, low: soc < p.minArriveCharger });
@@ -1367,6 +1379,7 @@ function computeEnergy(samples, wx, departMs, opts, delayBeforeD) {
   const vmax = opts.vmax;
   const cum = [{ d: 0, e: 0, t: 0 }];
   let e = 0, t = 0, tempMin = 99, tempMax = -99, rainMax = 0, headSum = 0, distSum = 0;
+  const wxPts = [];
   for (let i = 1; i < samples.length; i++) {
     const a = samples[i - 1], b = samples[i];
     const dist = b.d - a.d;
@@ -1383,9 +1396,10 @@ function computeEnergy(samples, wx, departMs, opts, delayBeforeD) {
     e += r.kWh; t += segT;
     tempMin = Math.min(tempMin, w.temp); tempMax = Math.max(tempMax, w.temp); rainMax = Math.max(rainMax, w.rain);
     headSum += head * dist; distSum += dist;
+    wxPts.push({ d: a.d, dist, ms: clock, temp: w.temp, rain: w.rain, ws: w.ws, wd: w.wd, head, cross: Math.abs(w.ws * Math.sin(rad(w.wd - bearing(a, b)))) });
     cum.push({ d: b.d, e, t });
   }
-  return { cum, kWh: e, driveS: t, tempMin, tempMax, rainMax, headAvg: headSum / (distSum || 1) };
+  return { cum, kWh: e, driveS: t, tempMin, tempMax, rainMax, headAvg: headSum / (distSum || 1), wxPts };
 }
 
 /* ---------- Bornes (OpenStreetMap via Overpass) ---------- */
@@ -1582,14 +1596,21 @@ function computePlan(an) {
   let delays = () => 0, energy, plan;
   for (let pass = 0; pass < 2; pass++) {
     energy = computeEnergy(samples, wx, departMs, opts, delays);
+    const targets = an.targets || {};
+    const ppT = Object.assign({}, pp, { targets, forcedIds: an.lockIds || [] });
     if (an.manualIds) {
       const chosen = an.manualIds.map(id => chargers.find(c => c.id === id)).filter(Boolean);
-      plan = M.planFixed(energy.cum, chosen, pp);
+      plan = M.planFixed(energy.cum, chosen, ppT);
     } else {
-      plan = M.planCharging(energy.cum, chargers, pp);
+      plan = M.planCharging(energy.cum, chargers, ppT);
       if (!plan && $('useT3').checked) {
-        plan = M.planCharging(energy.cum, chargers, Object.assign({}, pp, { allowTier3: true }));
+        plan = M.planCharging(energy.cum, chargers, Object.assign({}, ppT, { allowTier3: true }));
         if (plan) plan.usedTier3 = true;
+      }
+      if (!plan && an.lockIds && an.lockIds.length) {
+        // impossible de compléter automatiquement : on garde les arrêts imposés tels quels
+        const chosen = an.lockIds.map(id => chargers.find(c => c.id === id)).filter(Boolean);
+        plan = M.planFixed(energy.cum, chosen, ppT);
       }
     }
     if (!plan) break;
@@ -1687,7 +1708,7 @@ function renderResults(keepView) {
     const s = r.sum;
     const socCls = s.arriveSoc == null || s.arriveSoc <= 0 ? 'bad' : s.arriveSoc < r.pp.minArriveDest - 0.5 ? 'warn' : 'ok';
     html += `<div class="card ${i === sel ? 'sel' : ''}" data-i="${i}">
-      <h3><span>${esc(r.route.name)}${r.manualIds ? ' · modifié' : i === 0 && r.plan ? ' · recommandé' : ''}</span><span>${fmtDur(s.totalMin)}</span></h3>
+      <h3><span>${esc(r.route.name)}${r.manualIds || (r.targets && Object.keys(r.targets).length) ? ' · modifié' : i === 0 && r.plan ? ' · recommandé' : ''}</span><span>${fmtDur(s.totalMin)}</span></h3>
       <div class="hint" style="margin:0">Départ ${esc(fmtDay(r.departMs))} ${fmtTime(r.departMs)} → arrivée <b style="color:var(--ink)">${fmtTime(s.arriveMs)}</b>${new Date(s.arriveMs).getDate() !== new Date(r.departMs).getDate() ? ' (' + esc(fmtDay(s.arriveMs)) + ')' : ''}</div>
       <div class="kpis">
         <div class="kpi"><b>${s.distKm.toFixed(0)} km</b><span>distance</span></div>
@@ -1701,6 +1722,7 @@ function renderResults(keepView) {
       ${r.plan && r.plan.manual && !r.plan.feasible ? '<p class="bad">Avec ces arrêts, la batterie se vide avant d’arriver. Ajoutez ou rapprochez un arrêt.</p>' : r.plan && r.plan.manual && r.plan.warnings.length ? '<p class="warn">Attention : la réserve minimale n’est pas respectée sur au moins une étape.</p>' : ''}
       ${r.plan && r.plan.usedTier3 ? '<p class="warn">Ce trajet nécessite une borne hors réseaux Tesla / Electra / partenaires.</p>' : ''}
       ${i === sel && r.plan ? renderStops(r) : ''}
+      ${i === sel ? renderWeatherSegments(r) : ''}
       ${i === sel ? renderEditTools(r) : ''}
       ${i === sel && r.plan ? renderSendTrip(r) : ''}
       ${i === sel ? renderAllChargers(r) : ''}
@@ -1716,6 +1738,8 @@ function renderResults(keepView) {
   $('results').querySelectorAll('[data-sendtrip]').forEach(btn => btn.onclick = () => sendTripToCar(currentPlan.results[currentPlan.sel], btn));
   $('results').querySelectorAll('[data-amen]').forEach(btn => btn.onclick = () => toggleAmenities(currentPlan.results[currentPlan.sel], +btn.dataset.amen));
   $('results').querySelectorAll('[data-act]').forEach(btn => btn.onclick = () => editAction(btn.dataset.act, btn.dataset.k, btn.dataset.id));
+  $('results').querySelectorAll('[data-target]').forEach(sel => { sel.onclick = e => e.stopPropagation(); sel.onchange = () => setStopTarget(sel.dataset.target, sel.value === '' ? null : +sel.value); });
+  $('results').querySelectorAll('[data-wxseg]').forEach(d => d.ontoggle = () => { currentPlan.wxOpen = d.open; });
   drawChart();
   map.invalidateSize();
   drawMap(keepView);
@@ -1853,6 +1877,65 @@ function renderCosts(r, i) {
   if (i === currentPlan.sel && t && !t.err && !t.loading && t.gKm && Math.abs(t.gKm - r.sum.distKm) > Math.max(15, r.sum.distKm * 0.04)) html += `<p class="hint" style="margin:2px 0 0">Péages calculés par HERE sur un tracé de ${t.gKm.toFixed(0)} km (au lieu de ${r.sum.distKm.toFixed(0)} km).</p>`;
   return html;
 }
+/* ---------- Météo et vent par étape (entre deux arrêts) ---------- */
+const CARD_FR = ['N', 'NE', 'E', 'SE', 'S', 'SO', 'O', 'NO'];
+const cardinal = deg => CARD_FR[Math.round((((deg % 360) + 360) % 360) / 45) % 8];
+function segmentWeather(r, d0, d1) {
+  const pts = (r.energy.wxPts || []).filter(p => p.d >= d0 && p.d < d1);
+  if (!pts.length) return null;
+  let km = 0, tMin = 99, tMax = -99, rainMax = 0, rainKm = 0, ws = 0, wsMax = 0, head = 0, cross = 0, u = 0, v = 0;
+  for (const p of pts) {
+    const k = p.dist / 1000; km += k;
+    tMin = Math.min(tMin, p.temp); tMax = Math.max(tMax, p.temp);
+    rainMax = Math.max(rainMax, p.rain); if (p.rain >= 0.1) rainKm += k;
+    ws += p.ws * k; wsMax = Math.max(wsMax, p.ws); head += p.head / 0.75 * k; cross += p.cross * k;
+    u += Math.sin(rad(p.wd)) * p.ws * k; v += Math.cos(rad(p.wd)) * p.ws * k;
+  }
+  const kWh = M.energyAt(r.energy.cum, d1) - M.energyAt(r.energy.cum, d0);
+  return {
+    km, tMin, tMax, rainMax, rainShare: rainKm / (km || 1), wsKmh: ws / km * 3.6, wsMaxKmh: wsMax * 3.6,
+    headKmh: head / km * 3.6, crossKmh: cross / km * 3.6, fromDeg: Math.atan2(u, v) * 180 / Math.PI,
+    fromMs: pts[0].ms, toMs: pts[pts.length - 1].ms, whkm: kWh * 1000 / (((d1 - d0) / 1000) || 1),
+  };
+}
+function weatherLine(w) {
+  const t = Math.round(w.tMin) === Math.round(w.tMax) ? Math.round(w.tMin) + ' °C' : Math.round(w.tMin) + ' à ' + Math.round(w.tMax) + ' °C';
+  const rain = w.rainMax < 0.1 ? 'sec' : `<span class="warn">${w.rainMax < 1 ? 'pluie faible' : w.rainMax < 4 ? 'pluie' : 'forte pluie'}</span> sur ${Math.max(5, Math.round(w.rainShare * 20) * 5)} % du trajet`;
+  let effect;
+  if (w.wsKmh < 8) effect = 'vent faible';
+  else {
+    const dir = 'vent du ' + cardinal(w.fromDeg) + ' ' + Math.round(w.wsKmh) + ' km/h' + (w.wsMaxKmh > w.wsKmh + 8 ? ' (jusqu’à ' + Math.round(w.wsMaxKmh) + ')' : '');
+    const eff = w.headKmh > 6 ? '<span class="warn">plutôt de face</span>' : w.headKmh < -6 ? '<span class="ok">plutôt dans le dos</span>' : w.crossKmh > 15 ? 'plutôt de travers' : 'effet faible';
+    effect = dir + ', ' + eff;
+  }
+  return `${t} · ${rain} · ${effect}`;
+}
+function renderWeatherSegments(r) {
+  if (!r.energy || !r.energy.wxPts) return '';
+  const stops = r.plan ? r.plan.stops : [];
+  const marks = [{ d: 0, name: 'Départ' }].concat(stops.map(s => ({ d: s.charger.d, name: s.charger.name }))).concat([{ d: r.pp.totalM, name: 'Arrivée' }]);
+  const rows = [];
+  for (let k = 0; k < marks.length - 1; k++) {
+    const w = segmentWeather(r, marks[k].d, marks[k + 1].d);
+    if (!w) continue;
+    rows.push(`<li style="grid-template-columns:1fr"><div><b>${esc(marks[k].name)} → ${esc(marks[k + 1].name)}</b><br>
+      <span class="hint">${Math.round(w.km)} km · ${fmtTime(r.sum.timeAt(marks[k].d + 1))} – ${fmtTime(r.sum.timeAt(marks[k + 1].d))} · ${Math.round(w.whkm)} Wh/km prévus</span><br>
+      <span>${weatherLine(w)}</span></div></li>`);
+  }
+  if (!rows.length) return '';
+  return `<details class="allch" data-wxseg="1"${currentPlan.wxOpen === false ? '' : ' open'}><summary>Météo et vent par étape</summary>
+    <p class="hint" style="margin:4px 0">${r.wx ? esc(r.wx.source) + ', aux heures de passage prévues.' : 'Météo indisponible : 15 °C sans vent supposés.'} « De face » ou « dans le dos » se calcule par rapport au sens de la route ; un vent de face augmente la consommation.</p>
+    <ul class="stops">${rows.join('')}</ul></details>`;
+}
+// Charge visée choisie pour un arrêt (null = automatique)
+const tgt = (r, id) => r.targets && r.targets[id] != null ? r.targets[id] : null;
+function targetSelect(r, id) {
+  const v = tgt(r, id), opts = [];
+  for (let x = 50; x <= 100; x += 5) opts.push(x);
+  if (v != null && !opts.includes(v)) opts.push(v);
+  return `<select class="small" data-target="${esc(id)}" style="padding:2px 4px">
+    <option value="">auto (${Math.round(r.pp.maxCharge)} % maxi)</option>${opts.sort((a, b) => a - b).map(x => `<option value="${x}"${x === v ? ' selected' : ''}>${x} %</option>`).join('')}</select>`;
+}
 function renderStops(r) {
   const s = r.sum;
   const cc = chargeCosts(r);
@@ -1861,6 +1944,7 @@ function renderStops(r) {
     const at = s.timeAt(c.d);
     return `<li><span class="dot tier${c.tier}"></span><div><b>${gmapLink(c)}</b> <span class="badge">${esc(c.net)} · ${Math.round(c.powerKW)} kW</span><br>
       <span class="hint">km ${(c.d / 1000).toFixed(0)} · arrivée ${fmtTime(at)} à ${Math.round(st.arriveSoc)} % → ${Math.round(st.departSoc)} %${c.offsetM > 600 ? ' · détour ' + st.detour.km.toFixed(1) + ' km' : ''}</span>
+      <div class="inline" style="gap:6px;margin-top:4px;align-items:center"><span class="hint" style="margin:0">Charger jusqu’à</span>${targetSelect(r, c.id)}${tgt(r, c.id) != null && tgt(r, c.id) < st.arriveSoc - 0.5 ? '<span class="hint" style="margin:0">(déjà atteint en arrivant)</span>' : ''}</div>
       ${st.arriveSoc < r.pp.minArriveCharger - 0.5 ? `<br><span class="${st.arriveSoc <= 0 ? 'bad' : 'warn'}">Arrivée sous la réserve de ${r.pp.minArriveCharger} %</span>` : ''}
       <div class="inline" style="gap:6px;margin-top:4px"><button class="btn small" data-act="change" data-k="${k}">Changer</button><button class="btn small" data-act="remove" data-k="${k}">Retirer</button><button class="btn small" data-send="1" data-lat="${c.lat}" data-lon="${c.lon}">Envoyer</button><button class="btn small" data-amen="${k}">${amenState[c.id] && amenState[c.id].open && amenState[c.id].st !== 'err' ? 'Masquer les commodités' : 'Commodités'}</button></div>
       ${renderAmenities(r, k)}
@@ -2027,9 +2111,9 @@ function renderChoices(r, aroundD, mode, k) {
 function renderEditTools(r) {
   return `<div class="inline" style="gap:6px;margin-top:8px;flex-wrap:wrap">
     <button class="btn small" data-act="openAdd">${currentPlan.editing === 'add' ? 'Fermer la liste' : 'Ajouter un arrêt'}</button>
-    ${r.manualIds ? '<button class="btn small" data-act="auto">Revenir au calcul automatique</button>' : ''}</div>
+    ${r.manualIds || (r.targets && Object.keys(r.targets).length) ? '<button class="btn small" data-act="auto">Revenir au calcul automatique</button>' : ''}</div>
     ${currentPlan.editing === 'add' ? renderChoices(r, null, 'add') : ''}
-    <p class="hint">Vous pouvez aussi cliquer sur une borne de la carte. Le temps de charge et la batterie sont recalculés à chaque modification.</p>`;
+    <p class="hint">Vous pouvez aussi cliquer sur une borne de la carte. « Charger jusqu’à » fixe la charge d’un arrêt (par exemple plus haut pendant un repas) : les arrêts suivants sont alors recalculés à partir de cette charge, les précédents sont gardés. Le temps de charge et la batterie sont recalculés à chaque modification.</p>`;
 }
 function editAction(act, k, id) {
   const r = currentPlan.results[currentPlan.sel];
@@ -2038,13 +2122,33 @@ function editAction(act, k, id) {
   if (act === 'change') { currentPlan.editing = currentPlan.editing === 'stop' + k ? null : 'stop' + k; renderResults(true); return; }
   if (act === 'openAdd') { currentPlan.editing = currentPlan.editing === 'add' ? null : 'add'; renderResults(true); return; }
   let next;
-  if (act === 'auto') next = null;
-  else if (act === 'remove') next = ids().filter((x, i) => i !== k);
-  else if (act === 'replace') next = ids().map((x, i) => i === k ? id : x);
+  r.targets = r.targets || {};
+  if (act === 'auto') { next = null; r.targets = {}; r.lockIds = null; }
+  else if (act === 'remove') { const old = ids()[k]; delete r.targets[old]; next = ids().filter((x, i) => i !== k); }
+  else if (act === 'replace') { const old = ids()[k]; if (r.targets[old] != null) { r.targets[id] = r.targets[old]; delete r.targets[old]; } next = ids().map((x, i) => i === k ? id : x); }
   else if (act === 'add') next = ids().concat([id]);
   else return;
   r.manualIds = next;
+  if (next) r.lockIds = null;
   currentPlan.editing = null;
+  computePlan(r);
+  renderResults(true);
+}
+// Charge visée à un arrêt. En calcul automatique, cet arrêt et ceux d'avant sont gardés,
+// les suivants sont recalculés à partir de cette charge.
+function setStopTarget(id, v) {
+  const r = currentPlan.results[currentPlan.sel];
+  r.targets = r.targets || {};
+  if (v == null) delete r.targets[id]; else r.targets[id] = v;
+  if (!r.manualIds) {
+    const stops = r.plan ? r.plan.stops.map(s => s.charger.id) : [];
+    const keep = new Set();
+    // arrêts gardés : jusqu'au dernier arrêt qui a une charge choisie
+    let last = -1;
+    stops.forEach((x, i) => { if (r.targets[x] != null) last = i; });
+    stops.slice(0, last + 1).forEach(x => keep.add(x));
+    r.lockIds = keep.size ? [...keep] : null;
+  }
   computePlan(r);
   renderResults(true);
 }
