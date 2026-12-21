@@ -91,7 +91,7 @@ summary{cursor:pointer;color:var(--mute);font-size:13.5px}
 </head>
 <body>
 <header>
-  <h1>Planificateur de trajet <span style="font-size:11px;font-weight:400;opacity:.55">version du 20/12 (23)</span></h1>
+  <h1>Planificateur de trajet <span style="font-size:11px;font-weight:400;opacity:.55">version du 21/12 (24)</span></h1>
   <span class="car">Model Y Grande Autonomie Propulsion</span>
   <span class="spacer"></span>
   <span id="carStatus">Voiture non connectée</span>
@@ -445,8 +445,13 @@ summary{cursor:pointer;color:var(--mute);font-size:13.5px}
 <script>
 /* Modèle de consommation et de recharge
    Tesla Model Y Grande Autonomie Propulsion (Berlin, 2024, cellules LG M50, 75 kWh utiles).
-   Modèle physique (aéro + roulement + pente + auxiliaires/chauffage + pertes à froid)
-   calé sur les valeurs mesurées publiées par EV Database (fiche 2186). */
+   Modèle physique (aéro + roulement + pente + auxiliaires/chauffage + pertes à froid).
+   Recalé le 21/12/2026 sur des essais réels à vitesse stabilisée (les valeurs EV Database,
+   fiche 2186, surestimaient l'autoroute de 10 à 15 %) :
+   - Caradisiac, Model Y Propulsion 2023 : 184 Wh/km à 130 km/h, 28-30 °C ;
+   - Automobile Propre / Bevolt, Model Y Propulsion 2025 : 151 à 110 km/h, 195 à 130 km/h ;
+   - L'argus, Model Y Grande Autonomie transmission intégrale : 244 Wh/km à 130 km/h, 3-7 °C
+     (la propulsion consomme environ 5 % de moins). */
 (function (root) {
   'use strict';
 
@@ -455,24 +460,22 @@ summary{cursor:pointer;color:var(--mute);font-size:13.5px}
     usableKWh: 75.0,
     massKg: 1959,          // à vide, UE
     cd: 0.23,
-    frontalM2: 2.66,
-    crr: 0.0097,           // pneus été, route sèche, 15 °C
-    etaDrive: 0.87,        // batterie -> roue
+    frontalM2: 2.53,
+    crr: 0.0085,           // pneus d'origine, route sèche, 15 °C
+    etaDrive: 0.90,        // batterie -> roue
     etaRegen: 0.68,        // roue -> batterie
-    auxKW: 0.5,            // électronique, écrans, pompes
+    auxKW: 0.65,           // électronique, écrans, pompes
     maxDcKW: 250,
   };
 
-  // Valeurs de référence EV Database (Wh/km) utilisées pour vérifier le modèle.
-  // Froid = -10 °C avec chauffage, doux = 23 °C sans clim.
-  // Autoroute = 110 km/h constant, ville = cycle urbain (~30 km/h avec arrêts).
+  // Valeurs de référence (Wh/km) utilisées pour vérifier le modèle : essais réels publiés,
+  // ramenés à la Grande Autonomie Propulsion (1 959 kg) et à un conducteur seul.
   const REFERENCE = [
-    { label: 'Autoroute, doux (23 °C)', kind: 'highway', temp: 23, whkm: 176 },
-    { label: 'Autoroute, froid (-10 °C)', kind: 'highway', temp: -10, whkm: 231 },
-    { label: 'Ville, doux (23 °C)', kind: 'city', temp: 23, whkm: 113 },
-    { label: 'Ville, froid (-10 °C)', kind: 'city', temp: -10, whkm: 172 },
-    { label: 'Mixte, doux (23 °C)', kind: 'mixed', temp: 23, whkm: 143 },
-    { label: 'Mixte, froid (-10 °C)', kind: 'mixed', temp: -10, whkm: 197 },
+    { label: 'Autoroute 110 km/h, doux (23 °C)', kind: 'highway', speed: 110, temp: 23, whkm: 158, src: 'Automobile Propre (151, version plus légère)' },
+    { label: 'Autoroute 130 km/h, chaud (28 °C, clim)', kind: 'highway', speed: 130, temp: 28, whkm: 190, src: 'Caradisiac (184, Propulsion 2023)' },
+    { label: 'Autoroute 130 km/h, frais (5 °C)', kind: 'highway', speed: 130, temp: 5, whkm: 230, src: 'L\'argus (244, transmission intégrale)' },
+    { label: 'Ville, doux (23 °C)', kind: 'city', temp: 23, whkm: 113, src: 'EV Database' },
+    { label: 'Ville, froid (-10 °C)', kind: 'city', temp: -10, whkm: 172, src: 'EV Database' },
   ];
 
   // Courbe de puissance de charge DC (kW batterie) en fonction du SoC (%),
@@ -511,7 +514,7 @@ summary{cursor:pointer;color:var(--mute);font-size:13.5px}
 
   // Facteur de pertes batterie/moteur à froid (sur la traction).
   function coldFactor(tempC) {
-    return 1 + Math.max(0, 10 - tempC) * 0.004;
+    return 1 + Math.max(0, 10 - tempC) * 0.006;
   }
 
   /* Énergie batterie (kWh) pour un segment.
@@ -543,8 +546,17 @@ summary{cursor:pointer;color:var(--mute);font-size:13.5px}
     const hv = hvacKW(T, opts.setpoint) * (0.7 + 0.3 * Math.min(1.2, seg.speedKmh / 110));
     const eAux = (CAR.auxKW + hv) * 1000 * t;
     let joules = pBatt * t + eStops + eAux;
-    if (joules > 0) joules *= (opts.personalFactor || 1);
+    if (joules > 0) joules *= personalAt(seg.speedKmh, opts);
     return { kWh: joules / 3.6e6, seconds: t };
+  }
+
+  // Profil appris : un facteur pour l'autoroute (≥ 100 km/h), un autre pour la ville et la route
+  // (≤ 70 km/h), mélange linéaire entre les deux.
+  function personalAt(speedKmh, opts) {
+    const lo = opts.personalFactor || 1;
+    const hi = opts.personalFactorHw != null ? opts.personalFactorHw : lo;
+    const f = Math.max(0, Math.min(1, (speedKmh - 70) / 30));
+    return lo + (hi - lo) * f;
   }
 
   function stopsPerKm(speedKmh) {
@@ -558,8 +570,8 @@ summary{cursor:pointer;color:var(--mute);font-size:13.5px}
   }
 
   // Cycles de référence pour la vérification
-  function cycleWhKm(kind, tempC, opts) {
-    if (kind === 'highway') return steadyWhKm(110, tempC, opts);
+  function cycleWhKm(kind, tempC, opts, speed) {
+    if (kind === 'highway') return steadyWhKm(speed || 110, tempC, opts);
     if (kind === 'city') {
       const r = segmentEnergy({ distM: 10000, speedKmh: 30, tempC, grade: 0 }, opts);
       return r.kWh * 100;
@@ -573,17 +585,14 @@ summary{cursor:pointer;color:var(--mute);font-size:13.5px}
 
   function verification(opts) {
     return REFERENCE.map(ref => {
-      const model = cycleWhKm(ref.kind, ref.temp, opts);
+      const model = cycleWhKm(ref.kind, ref.temp, opts, ref.speed);
       return Object.assign({}, ref, { model, errPct: (model - ref.whkm) / ref.whkm * 100 });
     });
   }
 
-  // Référence « mixte » interpolée en température (pour l'apprentissage).
+  // Référence « mixte » (30 % ville, 35 % route, 35 % autoroute) du modèle, pour l'apprentissage.
   function referenceMixedWhKm(tempC) {
-    const cold = 197, mild = 143;
-    const t = Math.max(-15, Math.min(30, tempC == null ? 15 : tempC));
-    if (t >= 23) return mild + (t - 23) * 1.2; // clim
-    return mild + (23 - t) * (cold - mild) / 33;
+    return cycleWhKm('mixed', Math.max(-15, Math.min(35, tempC == null ? 15 : tempC)), {});
   }
 
   // Temps de charge (min) entre deux SoC (%) avec une borne de puissance max donnée.
@@ -1040,7 +1049,7 @@ function learningSamples() {
     const speed = Math.max(15, Math.min(140, km / h));
     const ref = M.segmentEnergy({ distM: km * 1000, speedKmh: speed, grade: 0, tempC: temp == null ? 15 : temp, headwindMs: headMs }, {}).kWh * 1000 / km;
     const whkm = kwh * 1000 / km;
-    trips.push({ source: 'tableau de bord', t: t.fin, km, whkm, temp, ratio: whkm / ref, from: t.debut, to: t.fin });
+    trips.push({ source: 'tableau de bord', t: t.fin, km, whkm, temp, speed, ratio: whkm / ref, from: t.debut, to: t.fin });
     out.push(trips[trips.length - 1]);
   }
   // Relevés de la voiture (compteur + énergie), sauf les périodes déjà couvertes par un trajet du tableau de bord.
@@ -1060,18 +1069,26 @@ function learningSamples() {
   return out.filter(s => s.ratio > 0.55 && s.ratio < 1.8).sort((a, b) => b.t - a.t);
 }
 const PRIOR_KM = 300;
+/* Deux facteurs : « autoroute » appris seulement sur les trajets à 80 km/h de moyenne ou plus
+   (au moins 20 km), et « ville et route » sur les autres mesures. Les petits trajets (démarrage
+   à froid, chauffage de l'habitacle) ne gonflent plus l'estimation sur autoroute. */
+const isHwSample = x => x.speed >= 80 && x.km >= 20;
 function personalFactor() {
   const s = learningSamples();
-  let w = PRIOR_KM, sum = PRIOR_KM;
-  for (const x of s) { w += x.km; sum += x.km * x.ratio; }
-  return { factor: sum / w, km: w - PRIOR_KM, n: s.length, samples: s };
+  const blend = list => {
+    let w = PRIOR_KM, sum = PRIOR_KM;
+    for (const x of list) { w += x.km; sum += x.km * x.ratio; }
+    return { factor: sum / w, km: w - PRIOR_KM, n: list.length };
+  };
+  const hw = blend(s.filter(isHwSample)), lo = blend(s.filter(x => !isHwSample(x)));
+  return { factor: lo.factor, km: lo.km + hw.km, n: s.length, samples: s, hw, lo };
 }
+const pctTxt = f => { const p = Math.round((f - 1) * 100); return (p >= 0 ? '+' : '') + p + ' %'; };
 function renderProfile() {
   const p = personalFactor();
-  const pct = Math.round((p.factor - 1) * 100);
-  $('pfBig').textContent = p.n ? (pct >= 0 ? '+' : '') + pct + ' %' : 'Profil de référence';
+  $('pfBig').textContent = p.n ? 'Autoroute ' + pctTxt(p.hw.factor) + ' · ville et route ' + pctTxt(p.lo.factor) : 'Profil de référence';
   $('pfText').textContent = p.n
-    ? `Votre consommation est ${pct >= 0 ? 'supérieure' : 'inférieure'} de ${Math.abs(pct)} % à la référence, sur ${Math.round(p.km)} km mesurés (${p.n} mesures). Le poids de vos mesures grandit avec les kilomètres.`
+    ? `Écart à la référence appris séparément : sur autoroute (trajets à 80 km/h de moyenne ou plus) ${pctTxt(p.hw.factor)} sur ${Math.round(p.hw.km)} km, en ville et sur route ${pctTxt(p.lo.factor)} sur ${Math.round(p.lo.km)} km (${p.n} mesures). Le poids de vos mesures grandit avec les kilomètres ; sans trajet d'autoroute mesuré, l'autoroute garde la référence.`
     : 'Aucune mesure pour l’instant. Les trajets enregistrés par le tableau de bord Tesla sont repris automatiquement. Les relevés de la voiture (compteur + énergie consommée) s’accumulent à chaque ouverture de la page et toutes les 10 minutes tant qu’elle reste ouverte. Vous pouvez aussi saisir un trajet affiché sur l’écran de la voiture.';
   const rows = p.samples.slice(0, 40).map(s => `<tr><td>${esc(new Date(s.t).toLocaleDateString('fr-FR'))}</td><td>${esc(s.source)}</td><td class="n">${s.km.toFixed(0)}</td><td class="n">${s.whkm.toFixed(0)}</td><td class="n">${s.temp != null ? s.temp.toFixed(0) : '—'}</td><td class="n">${((s.ratio - 1) * 100).toFixed(0)} %</td></tr>`);
   $('pfTable').innerHTML = rows.length ? `<table><thead><tr><th>Date</th><th>Source</th><th class="n">km</th><th class="n">Wh/km</th><th class="n">°C</th><th class="n">Écart</th></tr></thead><tbody>${rows.join('')}</tbody></table>` : '<p class="hint">—</p>';
@@ -1083,8 +1100,8 @@ function renderProfile() {
 }
 function renderVerification() {
   const v = M.verification({});
-  $('verif').innerHTML = `<p class="hint">Consommation calculée par le modèle physique (conducteur seul, plat, sans vent) comparée aux valeurs réelles mesurées publiées par EV Database pour ce modèle (fiche 2186 : 75 kWh utiles, 1 959 kg). Recharge 10 → 80 % calculée : ${M.chargeMinutes(10, 80, 250).toFixed(0)} min (référence 27 min).</p>
-  <table><thead><tr><th>Cycle</th><th class="n">Réf.</th><th class="n">Modèle</th><th class="n">Écart</th></tr></thead><tbody>${v.map(r => `<tr><td>${esc(r.label)}</td><td class="n">${r.whkm}</td><td class="n">${r.model.toFixed(0)}</td><td class="n">${r.errPct >= 0 ? '+' : ''}${r.errPct.toFixed(1)} %</td></tr>`).join('')}</tbody></table>`;
+  $('verif').innerHTML = `<p class="hint">Consommation calculée par le modèle physique (conducteur seul, plat, sans vent) comparée à des essais réels publiés (Caradisiac, Automobile Propre, L'argus) ramenés à la Grande Autonomie Propulsion (75 kWh utiles, 1 959 kg), et à EV Database pour la ville. Recharge 10 → 80 % calculée : ${M.chargeMinutes(10, 80, 250).toFixed(0)} min (référence 27 min).</p>
+  <table><thead><tr><th>Cycle</th><th class="n">Réf.</th><th class="n">Modèle</th><th class="n">Écart</th></tr></thead><tbody>${v.map(r => `<tr><td>${esc(r.label)}${r.src ? `<br><span class="hint">${esc(r.src)}</span>` : ""}</td><td class="n">${r.whkm}</td><td class="n">${r.model.toFixed(0)}</td><td class="n">${r.errPct >= 0 ? '+' : ''}${r.errPct.toFixed(1)} %</td></tr>`).join('')}</tbody></table>`;
 }
 
 /* ---------- Itinéraires ---------- */
@@ -1559,7 +1576,8 @@ function readOptions() {
     extraMassKg: num('passengers', 1) * 78 + num('luggage', 20),
     wheelFactor: num('wheels', 1) * num('tyres', 1),
     setpoint: num('setpoint', 21),
-    personalFactor: $('applyPf').checked ? pf.factor : 1,
+    personalFactor: $('applyPf').checked ? pf.lo.factor : 1,
+    personalFactorHw: $('applyPf').checked ? pf.hw.factor : 1,
     pfInfo: pf,
   };
 }
@@ -1703,7 +1721,7 @@ function renderResults(keepView) {
   const { results, sel, opts } = currentPlan;
   const best = results[0];
   const pf = opts.pfInfo;
-  let html = `<p class="hint" style="margin-top:0">${esc(best.route.trafficSource)} · météo : ${esc(best.wx ? best.wx.source : 'indisponible')} · profil : ${opts.personalFactor === 1 ? 'référence' : ((opts.personalFactor - 1) * 100 >= 0 ? '+' : '') + ((opts.personalFactor - 1) * 100).toFixed(0) + ' % (' + Math.round(pf.km) + ' km appris)'}</p>`;
+  let html = `<p class="hint" style="margin-top:0">${esc(best.route.trafficSource)} · météo : ${esc(best.wx ? best.wx.source : 'indisponible')} · profil : ${opts.personalFactor === 1 && opts.personalFactorHw === 1 ? 'référence' : 'autoroute ' + pctTxt(opts.personalFactorHw) + ', ville et route ' + pctTxt(opts.personalFactor) + ' (' + Math.round(pf.km) + ' km appris)'}</p>`;
   results.forEach((r, i) => {
     const s = r.sum;
     const socCls = s.arriveSoc == null || s.arriveSoc <= 0 ? 'bad' : s.arriveSoc < r.pp.minArriveDest - 0.5 ? 'warn' : 'ok';
