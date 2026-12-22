@@ -10,6 +10,16 @@ export function test(nom, fn) {
   }
 }
 
+/** Test qui attend une réponse (chiffrement du navigateur) : à écrire « await testAttendu(…) ». */
+export async function testAttendu(nom, fn) {
+  try {
+    await fn();
+    resultats.push({ nom, ok: true });
+  } catch (e) {
+    resultats.push({ nom, ok: false, erreur: e.message });
+  }
+}
+
 export function egal(obtenu, attendu, message = '') {
   if (obtenu !== attendu) throw new Error(`${message} attendu ${JSON.stringify(attendu)}, obtenu ${JSON.stringify(obtenu)}`);
 }

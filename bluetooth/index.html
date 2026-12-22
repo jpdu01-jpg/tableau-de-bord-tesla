@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#05070a">
+  <meta name="color-scheme" content="dark">
+  <link rel="icon" href="../icons/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../styles.css">
+  <link rel="stylesheet" href="bluetooth.css">
+  <title>Essai Bluetooth Tesla</title>
+</head>
+<body>
+  <!-- Page d'essai séparée : lit la voiture par son propre Bluetooth, dans Chrome sur Android (ni Teslogic, ni Teslemetry). -->
+  <main>
+    <header>
+      <span class="pastille" id="etat-voiture">Voiture</span>
+      <span class="pastille" id="etat-gps">GPS</span>
+      <span id="message">Non connectée</span>
+      <button id="btn-cle" class="principal" hidden>Ajouter la clé</button>
+      <button id="btn-stop" hidden>Arrêter</button>
+    </header>
+
+    <section id="accueil">
+      <h1>Essai Bluetooth Tesla</h1>
+      <p id="incompatible" class="alerte" hidden>Ce navigateur n'a pas le Bluetooth. Ouvre cette page dans <b>Chrome sur Android</b>.</p>
+      <form id="form-vin"><input id="vin" maxlength="17" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="VIN de la voiture"><button>Enregistrer</button></form>
+      <form id="form-mapbox"><input id="mapbox" type="password" autocomplete="off" aria-label="Clé Mapbox"><button>Enregistrer</button></form>
+      <p id="note" role="status"></p>
+      <div class="boutons">
+        <button id="btn-connecter" class="principal">Connecter la voiture</button>
+        <button id="btn-tous">Voiture absente de la liste ?</button>
+        <button id="btn-demo">Démonstration</button>
+      </div>
+      <ol>
+        <li>Assieds-toi dans la voiture, à l'arrêt, avec ta carte Tesla. Bluetooth et localisation du téléphone allumés.</li>
+        <li>Touche « Connecter la voiture » et choisis l'appareil proposé (S…C).</li>
+        <li>La première fois : « Ajouter la clé », puis carte sur la console centrale et accord sur l'écran de la voiture.</li>
+      </ol>
+      <p class="doux">La clé permet seulement de lire les données : elle ne peut ni ouvrir ni démarrer la voiture. On la retire dans la voiture : Contrôles → Serrures. Le VIN et les clés restent dans ce navigateur. Pendant la conduite, touche la carte pour passer en plein écran. Garde l'écran allumé : Chrome coupe le Bluetooth en arrière-plan.</p>
+    </section>
+
+    <section id="conduite" hidden>
+      <div class="zone-carte">
+        <div id="carte" class="carte-fond"></div>
+        <p class="carte-message" id="carte-message"></p>
+        <div class="etiquettes"><span id="destination">Aucune destination</span><span id="info-itineraire" hidden></span></div>
+      </div>
+      <div class="valeurs">
+        <div class="grande"><b id="vitesse">--</b><small>km/h</small><span id="limite" hidden></span></div>
+        <div><span class="legende">Arrivée</span><b id="arrivee">--:--</b></div>
+        <div><span class="legende">Restant</span><b id="restant">--</b></div>
+        <div><span class="legende">Trafic</span><b id="trafic">--</b></div>
+        <div><span class="legende">Batt. arrivée</span><b id="batterie-arrivee">--</b></div>
+        <div><span class="legende">Puissance</span><b id="puissance">--</b></div>
+        <div><span class="legende">Batterie</span><b id="batterie">--</b></div>
+        <div><span class="legende">Rapport</span><b id="rapport">--</b></div>
+        <div><span class="legende">Préchauffage</span><b id="chauffage">--</b></div>
+      </div>
+    </section>
+
+    <details>
+      <summary>Journal de la liaison</summary>
+      <button id="btn-copier">Copier le journal</button>
+      <pre id="journal"></pre>
+    </details>
+  </main>
+  <script type="module" src="../src/bluetooth-page.js"></script>
+</body>
+</html>
