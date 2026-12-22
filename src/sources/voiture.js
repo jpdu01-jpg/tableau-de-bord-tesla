@@ -6,6 +6,7 @@ import {
 } from '../lib/voiture.js';
 
 const MORCEAU = 20; // octets : la plus petite taille, acceptée par tous les téléphones
+const NOMS = { [CONDUITE]: 'conduite', [CHARGE]: 'charge', [CLIMAT]: 'climatisation' };
 const GAREE_LONGTEMPS_MS = 10 * 60000;
 const pause = (ms) => new Promise((ok) => setTimeout(ok, ms));
 const hasard = (n) => crypto.getRandomValues(new Uint8Array(n));
@@ -184,16 +185,15 @@ export class SourceVoiture {
 
       const quoi = Date.now() >= prochaineLente ? lente : CONDUITE;
       const debut = Date.now();
-      const r = await this.#demander(lien, session, await session.chiffrer(demandeDonnees(quoi), debut));
+      const r = await this.#demander(lien, session, await session.chiffrer(demandeDonnees(quoi), debut, true));
       if (r?.type === 'contenu') {
         echecs = 0;
         this.#dire('connectee', 'Connectée');
         const d = lireDonneesVoiture(r.octets);
         if (!vus.has(quoi)) {
           vus.add(quoi);
-          const nom = { [CONDUITE]: 'conduite', [CHARGE]: 'charge', [CLIMAT]: 'climatisation' }[quoi];
           const detail = !d ? 'réponse illisible' : quoi !== CONDUITE ? 'lue' : `lue, rapport ${d.rapport ?? '?'}, destination ${d.navigation ? (d.navigation.destinationPos ? 'avec position' : 'sans position') : 'absente'}`;
-          this.noter(`${nom} : ${detail} (${Date.now() - debut} ms)`);
+          this.noter(`${NOMS[quoi]} : ${detail} (${r.octets.length} octets, ${Date.now() - debut} ms)`);
         }
         if (d) {
           if (quoi === CONDUITE) gareeDepuis = d.rapport === 'P' ? gareeDepuis ?? Date.now() : null;
@@ -208,7 +208,7 @@ export class SourceVoiture {
       } else if (r?.type === 'cle-inconnue') {
         session.fermer();
       } else {
-        this.noter(r ? `refus ${r.erreur}` : 'pas de réponse');
+        this.noter(`${NOMS[quoi]} : ${r ? `refus ${r.erreur}` : 'pas de réponse'}`);
         if (++echecs >= 5) throw new Error(r ? texteErreur(r.erreur) : 'La voiture ne répond plus');
         if (!r || r.rouvrir) session.fermer();
         await pause(1000);
@@ -269,6 +269,6 @@ export class SourceVoiture {
 
 function texteErreur(n) {
   if ([1, 2, 11].includes(n)) return 'La voiture est occupée';
-  return { 7: 'La voiture refuse la lecture avec cette clé', 12: 'Ce VIN n\'est pas celui de la voiture', 21: 'L\'accès mobile est désactivé dans la voiture' }[n]
+  return { 7: 'La voiture refuse la lecture avec cette clé', 12: 'Ce VIN n\'est pas celui de la voiture', 21: 'L\'accès mobile est désactivé dans la voiture', 25: 'Réponse de la voiture trop longue pour le Bluetooth' }[n]
     ?? `La voiture refuse la demande (erreur ${n})`;
 }

@@ -1,12 +1,14 @@
 // Fausse voiture Bluetooth, pour la démo (bluetooth/?demo=1) et les tests : elle répond comme la vraie, avec le même
 // chiffrement. Elle prend la place de navigator.bluetooth. Ne sert jamais avec une vraie voiture.
 import {
-  DEPUIS_VOITURE, CONDUITE, CHARGE, CLIMAT, Recollage, aes, avecLongueur, coller, entier, fixe32, lireProto, message,
+  COMPRESSION_ACCEPTEE, DEPUIS_VOITURE, ERREUR_TROP_LONGUE, REPONSE_COMPRESSEE, CONDUITE, CHARGE, CLIMAT, Recollage, aes, avecLongueur, coller, entier, fixe32, lireProto, message,
   metaDemande, metaReponse, nomBluetooth, octets, proto, secretCommun, signatureSession,
 } from '../lib/voiture.js';
 
 const hasard = (n) => crypto.getRandomValues(new Uint8Array(n));
 const flottant = (champ, v) => fixe32(champ, new DataView(new Float32Array([v]).buffer).getUint32(0, true));
+const TAILLE_MAX = 350; // comme la vraie : au-delà, elle refuse de répondre
+const compresser = async (o) => new Uint8Array(await new Response(new Blob([o]).stream().pipeThrough(new CompressionStream('deflate'))).arrayBuffer());
 const RAPPORT = { P: 2, R: 3, N: 4, D: 5 };
 
 /** `lireEtat()` : { rapport, puissanceKw, batteriePct, chauffage, destination: { nom, lat, lon, minutes, km, retard, batterie } }. */
@@ -51,14 +53,21 @@ export async function voitureSimulee(vin, lireEtat, { cleConnue = false, delaiCa
     const numero = g.entier(3);
     if (numero <= compteur) return; // rejouée
     const secret = await secretCommun(cles.privateKey, signature.message(1).octets(1));
-    const clair = await aes('decrypt', secret, g.octets(2), metaDemande(3, vin, epoque, g.fixe32(4), numero), coller(m.octets(10), g.octets(5)));
+    const clair = await aes('decrypt', secret, g.octets(2), metaDemande(3, vin, epoque, g.fixe32(4), numero, m.entier(52)), coller(m.octets(10), g.octets(5)));
     compteur = numero;
     const demande = lireProto(clair).message(2).message(1);
-    const reponse = donnees([CONDUITE, CHARGE, CLIMAT].find((c) => demande.present(c)), lireEtat());
+    let reponse = donnees([CONDUITE, CHARGE, CLIMAT].find((c) => demande.present(c)), lireEtat());
+    const comprimee = Boolean(m.entier(52) & COMPRESSION_ACCEPTEE) && reponse.length > 100;
+    if (comprimee) reponse = await compresser(reponse);
+    if (reponse.length > TAILLE_MAX) {
+      repondre(proto(entete, message(12, entier(1, 2), entier(2, ERREUR_TROP_LONGUE)), message(13, message(9, octets(1, hasard(12)), entier(2, 1), octets(3, hasard(16)))), octets(50, uuid)));
+      return;
+    }
+    const drapeaux = comprimee ? REPONSE_COMPRESSEE : 0;
     const nonce = hasard(12);
-    const s = await aes('encrypt', secret, nonce, metaReponse(3, vin, 1, 0, coller(Uint8Array.of(5), g.octets(5)), 0), reponse);
+    const s = await aes('encrypt', secret, nonce, metaReponse(3, vin, 1, drapeaux, coller(Uint8Array.of(5), g.octets(5)), 0), reponse);
     repondre(proto(entete, octets(10, s.slice(0, reponse.length)),
-      message(13, message(9, octets(1, nonce), entier(2, 1), octets(3, s.slice(reponse.length)))), octets(50, uuid)));
+      message(13, message(9, octets(1, nonce), entier(2, 1), octets(3, s.slice(reponse.length)))), octets(50, uuid), entier(52, drapeaux)));
   }
 
   const vers = {
@@ -83,6 +92,8 @@ function donnees(quoi, e) {
   const d = e.destination;
   return message(2, message(5,
     message(1, message(RAPPORT[e.rapport])), entier(103, Math.round(e.puissanceKw)),
+    // champ 21 : kilomètres par mois, ce qui rend la vraie réponse trop longue
+    ...Array.from({ length: 24 }, (_, i) => message(21, octets(1, new TextEncoder().encode(`2025-${String(1 + (i % 12)).padStart(2, '0')}`)), flottant(3, 500 + i))),
     ...(d ? [octets(7, new TextEncoder().encode(d.nom)), flottant(8, d.minutes), flottant(9, d.km / 1.609344), flottant(10, d.retard),
       flottant(11, d.batterie), message(12, flottant(1, d.lat), flottant(2, d.lon))] : [])));
 }

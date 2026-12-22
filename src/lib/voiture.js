@@ -158,6 +158,14 @@ const AES_GCM_PERSONNALISE = 5;
 const HMAC = 6;
 const AES_GCM_REPONSE = 9;
 const REPONSE_CHIFFREE = 2;
+// L'état de conduite dépasse souvent la taille permise en Bluetooth (historique mensuel des kilomètres depuis 2026.44,
+// navigation) : la voiture refuse alors (erreur 25). On accepte donc une réponse compressée (zlib). Ces deux drapeaux ne
+// sont pas dans la documentation de Tesla, mais relevés par d'autres projets :
+// https://github.com/teslamotors/vehicle-command/issues/547 et https://github.com/yoziru/tesla-ble/pull/142
+export const REPONSE_COMPRESSEE = 8;
+export const COMPRESSION_ACCEPTEE = 16;
+const TAILLE_DECOMPRESSEE_MAX = 4096;
+export const ERREUR_TROP_LONGUE = 25;
 const DUREE_DEMANDE_S = 5;
 const ERREURS_CLE = [3, 4]; // clé inconnue ou inactive
 const ERREURS_SESSION = [5, 6, 15, 17, 26]; // signature, compteur, époque, délai dépassé, compteur répété
@@ -168,8 +176,8 @@ const grand = (tag, v) => etiquette(tag, Uint8Array.of(v >>> 24, v >>> 16, v >>>
 const FIN = Uint8Array.of(0xff);
 
 /** Informations signées avec chaque message : suite de (étiquette, longueur, valeur). */
-export const metaDemande = (domaine, vin, epoque, expire, compteur) => coller(petit(T.TYPE, AES_GCM_PERSONNALISE), petit(T.DOMAINE, domaine),
-  etiquette(T.VIN, texteEnOctets(vin)), etiquette(T.EPOQUE, epoque), grand(T.EXPIRE, expire), grand(T.COMPTEUR, compteur), grand(T.DRAPEAUX, REPONSE_CHIFFREE), FIN);
+export const metaDemande = (domaine, vin, epoque, expire, compteur, drapeaux) => coller(petit(T.TYPE, AES_GCM_PERSONNALISE), petit(T.DOMAINE, domaine),
+  etiquette(T.VIN, texteEnOctets(vin)), etiquette(T.EPOQUE, epoque), grand(T.EXPIRE, expire), grand(T.COMPTEUR, compteur), grand(T.DRAPEAUX, drapeaux), FIN);
 export const metaReponse = (domaine, vin, compteur, drapeaux, empreinteDemande, erreur) => coller(petit(T.TYPE, AES_GCM_REPONSE), petit(T.DOMAINE, domaine),
   etiquette(T.VIN, texteEnOctets(vin)), grand(T.COMPTEUR, compteur), grand(T.DRAPEAUX, drapeaux), etiquette(T.EMPREINTE, empreinteDemande), grand(T.ERREUR, erreur), FIN);
 
@@ -184,6 +192,18 @@ export const signatureSession = async (secret, vin, uuid, info) => hmac(await hm
 export async function aes(sens, secret, nonce, meta, donnees) {
   const cle = await crypto.subtle.importKey('raw', secret, 'AES-GCM', false, [sens]);
   return new Uint8Array(await crypto.subtle[sens]({ name: 'AES-GCM', iv: nonce, additionalData: await empreinte('SHA-256', meta) }, cle, donnees));
+}
+
+/** Contenu d'une réponse compressée ; erreur si elle est abîmée ou trop grande. */
+async function decompresser(o) {
+  const morceaux = [];
+  let total = 0;
+  for (let l = new Blob([o]).stream().pipeThrough(new DecompressionStream('deflate')).getReader(), r; !(r = await l.read()).done;) {
+    total += r.value.length;
+    if (total > TAILLE_DECOMPRESSEE_MAX) throw new Error('réponse trop grande');
+    morceaux.push(r.value);
+  }
+  return coller(...morceaux);
 }
 
 const IGNOREE = { type: 'ignoree' };
@@ -218,12 +238,14 @@ export class SessionVoiture {
     return { octets: proto(this.#entete(adresse), message(14, octets(1, this.publique)), octets(51, uuid)), adresse, uuid, empreinte: null };
   }
 
-  async chiffrer(contenu, maintenantMs) {
+  /** `compression` : accepter une réponse compressée (demandes de données). */
+  async chiffrer(contenu, maintenantMs, compression = false) {
     if (!this.prete) throw new Error('session fermée');
     const compteur = ++this.#compteur;
     const expire = Math.floor((maintenantMs - this.#zeroMs) / 1000) + DUREE_DEMANDE_S;
+    const drapeaux = REPONSE_CHIFFREE | (compression ? COMPRESSION_ACCEPTEE : 0);
     const nonce = this.hasard(12);
-    const sortie = await aes('encrypt', this.#secret, nonce, metaDemande(ECRAN, this.vin, this.#epoque, expire, compteur), contenu);
+    const sortie = await aes('encrypt', this.#secret, nonce, metaDemande(ECRAN, this.vin, this.#epoque, expire, compteur, drapeaux), contenu);
     const signature = sortie.slice(contenu.length);
     const adresse = this.hasard(16);
     const uuid = this.hasard(16);
@@ -234,7 +256,7 @@ export class SessionVoiture {
         message(13, message(1, octets(1, this.publique)),
           message(5, octets(1, this.#epoque), octets(2, nonce), entier(3, compteur), fixe32(4, expire), octets(5, signature))),
         octets(51, uuid),
-        entier(52, REPONSE_CHIFFREE),
+        entier(52, drapeaux),
       ),
       adresse, uuid, empreinte: coller(Uint8Array.of(AES_GCM_PERSONNALISE), signature), // authentifie aussi la réponse
     };
@@ -259,7 +281,8 @@ export class SessionVoiture {
     }
     if (ERREURS_CLE.includes(erreur)) return INCONNUE;
     const refus = { type: 'refus', erreur, rouvrir: ERREURS_SESSION.includes(erreur) };
-    if (erreur !== 0 && !m.message(13)) return refus;
+    // « Trop longue » arrive sans contenu, avec une signature invérifiable : sans danger, elle fait seulement échouer la demande.
+    if (erreur !== 0 && (!m.message(13) || (erreur === ERREUR_TROP_LONGUE && !m.octets(10)?.length))) return refus;
 
     // Une réponse non chiffrée n'est pas authentifiée : on ne l'accepte pas.
     const contenu = m.octets(10);
@@ -268,9 +291,10 @@ export class SessionVoiture {
     const signature = gcm?.octets(3);
     if (!contenu || nonce?.length !== 12 || !signature || !this.prete || !demande.empreinte) return IGNOREE;
     const numero = gcm.entier(2) ?? 0;
+    const drapeaux = m.entier(52) ?? 0;
     let clair;
     try {
-      clair = await aes('decrypt', this.#secret, nonce, metaReponse(ECRAN, this.vin, numero, m.entier(52) ?? 0, demande.empreinte, erreur), coller(contenu, signature));
+      clair = await aes('decrypt', this.#secret, nonce, metaReponse(ECRAN, this.vin, numero, drapeaux, demande.empreinte, erreur), coller(contenu, signature));
     } catch {
       return IGNOREE;
     }
@@ -280,7 +304,13 @@ export class SessionVoiture {
     }
     if (this.#recus.has(numero)) return IGNOREE;
     this.#recus.add(numero);
-    return erreur === 0 ? { type: 'contenu', octets: clair } : refus;
+    if (erreur !== 0) return refus;
+    if (!(drapeaux & REPONSE_COMPRESSEE)) return { type: 'contenu', octets: clair };
+    try {
+      return { type: 'contenu', octets: await decompresser(clair) }; // seulement une fois l'authenticité vérifiée
+    } catch {
+      return IGNOREE;
+    }
   }
 
   /** Vérifie l'authenticité de la session envoyée par la voiture, puis l'adopte. */

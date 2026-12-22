@@ -27,10 +27,10 @@ const entete = coller(message(6, octets(2, adresse)), message(7, entier(1, 3)));
 const reponseSession = ({ sig = signature, info = infoSession, pour = uuid } = {}) =>
   proto(entete, message(13, message(6, octets(1, sig))), octets(15, info), octets(50, pour));
 /** Session ouverte (heure de la voiture : 2650 s), puis commande d'exemple chiffrée. */
-async function ouverte() {
+async function ouverte(compression = false) {
   const s = session(adresse, uuid, nonce, adresse, uuid);
   egal((await s.lire(reponseSession(), s.demanderSession(), 0)).type, 'session');
-  return [s, await s.chiffrer(o('120452020801'), 0)];
+  return [s, await s.chiffrer(o('120452020801'), 0, compression)];
 }
 
 await testAttendu('voiture : nom Bluetooth et VIN', async () => {
@@ -63,11 +63,11 @@ await testAttendu('voiture : commande chiffrée identique à l\'exemple Tesla', 
 });
 
 /** Réponse chiffrée comme le fait la voiture (informations signées écrites à la main, sans réutiliser le code testé). */
-async function chiffree(clair, d, numero = 1) {
+async function chiffree(clair, d, numero = 1, drapeaux = 0) {
   const iv = new Uint8Array(12).fill(numero);
-  const meta = o(`0001090101030211${hex(new TextEncoder().encode(vin))}0504${numero.toString(16).padStart(8, '0')}0704000000000811${hex(d.empreinte)}090400000000ff`);
+  const meta = o(`0001090101030211${hex(new TextEncoder().encode(vin))}0504${numero.toString(16).padStart(8, '0')}0704${drapeaux.toString(16).padStart(8, '0')}0811${hex(d.empreinte)}090400000000ff`);
   const s = await aes('encrypt', secret, iv, meta, clair);
-  return proto(entete, octets(10, s.slice(0, clair.length)), message(13, message(9, octets(1, iv), entier(2, numero), octets(3, s.slice(clair.length)))), octets(50, uuid));
+  return proto(entete, octets(10, s.slice(0, clair.length)), message(13, message(9, octets(1, iv), entier(2, numero), octets(3, s.slice(clair.length)))), octets(50, uuid), entier(52, drapeaux));
 }
 await testAttendu('voiture : réponse déchiffrée une seule fois', async () => {
   const [s, d] = await ouverte();
@@ -77,6 +77,26 @@ await testAttendu('voiture : réponse déchiffrée une seule fois', async () => 
   const abimee = await chiffree(Uint8Array.of(1), d, 2);
   abimee[abimee.length - 20] ^= 1;
   egal((await s.lire(abimee, d, 0)).type, 'ignoree');
+});
+// « 0102 » répété 40 fois, compressé par zlib (Python)
+const COMPRESSE = o('789c636462a42a040013380079');
+await testAttendu('voiture : réponse compressée, seulement si elle est authentique', async () => {
+  const [s, d] = await ouverte(true);
+  egal(lireProto(d.octets).entier(52), 18); // chiffrée + compression acceptée
+  egal(hex((await s.lire(await chiffree(COMPRESSE, d, 1, 8), d, 0)).octets), '0102'.repeat(40));
+  egal(hex((await s.lire(await chiffree(COMPRESSE, d, 2, 0), d, 0)).octets), hex(COMPRESSE)); // non annoncée : rendue telle quelle
+  egal((await s.lire(await chiffree(COMPRESSE.slice(0, 8), d, 3, 8), d, 0)).type, 'ignoree'); // tronquée
+  const trafiquee = await chiffree(COMPRESSE, d, 4, 0);
+  egal((await s.lire(coller(trafiquee, entier(52, 8)), d, 0)).type, 'ignoree'); // drapeau ajouté après coup
+});
+await testAttendu('voiture : réponse trop longue signalée, malgré sa signature invérifiable', async () => {
+  const [s, d] = await ouverte();
+  const refus = (n, ...plus) => s.lire(proto(entete, message(12, entier(1, 2), entier(2, n)), message(13, message(9, octets(1, new Uint8Array(12)), entier(2, 1), octets(3, new Uint8Array(16)))), octets(50, uuid), ...plus), d, 0);
+  const r = await refus(25);
+  egal(r.type, 'refus');
+  egal(r.erreur, 25);
+  egal(r.rouvrir, false);
+  egal((await refus(9)).type, 'ignoree'); // les autres refus signés doivent être authentiques
 });
 await testAttendu('voiture : refus, et réponse non chiffrée', async () => {
   const [s, d] = await ouverte();
