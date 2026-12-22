@@ -2,7 +2,7 @@
 import { test, testAttendu, egal, proche, vrai } from './harness.js';
 import {
   CONDUITE, Recollage, SessionVoiture, aes, avecLongueur, coller, demandeAjoutCle, demandeDonnees, demanderPresence, entier,
-  fixe32, hex, lireDonneesVoiture, lirePresence, lireProto, message, nomBluetooth, octets, proto, secretCommun, vinValide,
+  fixe32, hex, lireDonneesVoiture, lirePresence, lireProto, message, nomBluetooth, octets, proto, secretCommun, vinValide, versTableau,
 } from '../src/lib/voiture.js';
 import { SourceVoiture } from '../src/sources/voiture.js';
 import { voitureSimulee } from '../src/sources/voiture-simulee.js';
@@ -179,4 +179,19 @@ await testAttendu('voiture simulée : ajout de la clé, puis lecture complète',
   egal(recu.puissanceKw, -8);
   egal(recu.navigation.destinationNom, 'Lyon');
   proche(recu.navigation.kmArrivee, 100, 0.01);
+});
+
+test('voiture : données pour le tableau de bord', () => {
+  const pos = { lat: 48, lon: 2 };
+  const trace = [pos, pos];
+  egal(JSON.stringify(versTableau({ batteriePct: 80 }, trace, 5)), JSON.stringify({ t: 5, batteryPct: 80 })); // ne touche pas à la navigation
+  const r = versTableau({ puissanceKw: -12, rapport: 'D', navigation: { destinationNom: 'Auxerre', destinationPos: pos, kmArrivee: 10 } }, trace, 5);
+  egal(r.powerKw, -12);
+  egal(r.rapport, 'D');
+  egal(r.kmArrivee, 10);
+  egal(r.minutesArrivee, null);
+  egal(r.trace, trace);
+  const fin = versTableau({ navigation: null }, trace, 5); // destination supprimée
+  egal(fin.destinationPos, null);
+  egal(fin.trace, null);
 });

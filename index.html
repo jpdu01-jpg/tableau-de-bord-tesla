@@ -33,6 +33,8 @@
     </header>
     <pre class="diag" id="diag-tesla" hidden></pre> <!-- diagnostic du flux Tesla : toucher la pastille « Tesla » -->
 
+    <div class="bandeau-bluetooth" id="bandeau-bluetooth" hidden><span id="texte-bluetooth" role="status"></span><button id="btn-bluetooth" hidden></button></div> <!-- adresse ?bluetooth=1 seulement -->
+
     <!-- Carte de navigation : visible en mode navigation (toucher l'écran, ou automatiquement avec une destination) -->
     <section class="carte" id="zone-carte" aria-label="Navigation">
       <div id="carte" class="carte-fond"></div>
@@ -166,7 +168,7 @@
   <!-- Écran d'accueil -->
   <div id="accueil" class="accueil">
     <h1>Tableau de bord</h1>
-    <p>Tesla Model Y · Voyage</p>
+    <p id="sous-titre">Tesla Model Y · Voyage</p>
     <button id="btn-demarrer" class="principal">Démarrer le trajet</button>
     <button id="btn-reprendre" class="secondaire" hidden>Reprendre le trajet en cours</button>
     <button id="btn-demo" class="secondaire">Mode démonstration</button>
@@ -189,6 +191,14 @@
 
     <details class="reglages">
       <summary>Réglages</summary>
+      <div id="reglage-vin" hidden> <!-- adresse ?bluetooth=1 seulement -->
+        <label for="vin">VIN de la voiture (17 caractères)</label>
+        <div class="ligne">
+          <input id="vin" maxlength="17" autocomplete="off" autocapitalize="characters" spellcheck="false">
+          <button id="btn-vin">Enregistrer</button>
+        </div>
+        <p class="aide" id="info-vin"></p>
+      </div>
       <label for="jeton-mapbox">Clé Mapbox (limitations de vitesse)</label>
       <div class="ligne">
         <input id="jeton-mapbox" type="password" autocomplete="off" spellcheck="false" placeholder="pk.…">

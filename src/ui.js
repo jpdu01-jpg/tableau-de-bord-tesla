@@ -177,6 +177,12 @@ export function afficher(e) {
   $('nav-prechauffage').textContent = n.prechauffage || '';
   if (modeNavigation) majCarte(e.carte);
 
+  // Liaison Bluetooth directe (?bluetooth=1)
+  $('bandeau-bluetooth').hidden = !e.bluetooth;
+  $('texte-bluetooth').textContent = e.bluetooth?.message ?? '';
+  $('btn-bluetooth').hidden = !e.bluetooth?.bouton;
+  $('btn-bluetooth').textContent = e.bluetooth?.bouton ?? '';
+
   // Diagnostic du flux Tesla
   const diag = $('diag-tesla');
   diag.hidden = !e.diagTesla;
@@ -188,7 +194,7 @@ export function afficher(e) {
   if (e.diagTesla) {
     const d = e.diagTesla;
     const ilya = (t) => (t ? `il y a ${Math.round((Date.now() - t) / 1000)} s` : 'jamais');
-    diag.textContent = lignesTeslogic(e.diagTeslogic).join('\n') + (d.connexions == null
+    diag.textContent = d.source === 'Bluetooth' ? [`Bluetooth de la voiture : ${d.message}`, '', ...d.journal].join('\n') : lignesTeslogic(e.diagTeslogic).join('\n') + (d.connexions == null
       ? `Flux Tesla : ${d.etat}${d.etat === 'simulation' ? ' (mode démo)' : ' (pas de jeton Teslemetry)'}`
       : [
         `Flux Tesla (${d.source}) : ${d.etat} · véhicule ${d.vin ?? '?'}`,

@@ -167,6 +167,15 @@ button {
 }
 button:active { transform: scale(0.97); }
 
+/* Liaison Bluetooth directe (?bluetooth=1) : visible tant que la voiture n'est pas connectée */
+.bandeau-bluetooth {
+  position: fixed; top: calc(max(44px, env(safe-area-inset-top) + 34px)); left: 50%; transform: translateX(-50%); z-index: 4;
+  display: flex; align-items: center; gap: 12px; max-width: min(92vw, 560px); padding: 8px 14px; border-radius: 14px;
+  background: rgba(20, 26, 34, 0.95); border: 1px solid var(--ambre); font-size: 14px;
+}
+.bandeau-bluetooth button { flex: none; background: var(--bleu); color: #fff; border: 0; border-radius: 10px; padding: 10px 14px; font-size: 14px; font-weight: 600; }
+.bandeau-bluetooth[hidden], .bandeau-bluetooth button[hidden], .pastille[hidden] { display: none; }
+
 /* Diagnostic du flux Tesla (toucher la pastille « Tesla ») */
 .diag {
   position: fixed; top: max(44px, env(safe-area-inset-top)); left: max(12px, env(safe-area-inset-left)); z-index: 5; margin: 0;

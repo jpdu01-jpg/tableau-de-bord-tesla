@@ -402,3 +402,19 @@ function navigationVoiture(c) {
     batterieArriveePct: c.flottant(11),
   };
 }
+
+/**
+ * Données lues → champs attendus par le tableau de bord (voir src/sources/tesla.js). `trace` : itinéraire calculé.
+ * Sans destination, les champs de navigation sont remis à null, pour fermer la carte.
+ */
+export function versTableau(d, trace, t) {
+  const r = { t };
+  if ('puissanceKw' in d) r.powerKw = d.puissanceKw;
+  if ('batteriePct' in d) r.batteryPct = d.batteriePct;
+  for (const c of ['chauffageBatterie', 'rapport']) if (c in d) r[c] = d[c];
+  if ('navigation' in d) {
+    for (const c of ['destinationNom', 'destinationPos', 'minutesArrivee', 'kmArrivee', 'retardTraficMin', 'batterieArriveePct']) r[c] = d.navigation?.[c] ?? null;
+    r.trace = d.navigation ? trace : null;
+  }
+  return r;
+}

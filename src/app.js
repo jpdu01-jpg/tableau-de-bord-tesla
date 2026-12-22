@@ -11,6 +11,7 @@ import { TeslaNonConnectee } from './sources/tesla.js';
 import { Teslogic, bluetoothDisponible } from './sources/teslogic.js';
 import { lireJetonTeslemetry, enregistrerJetonTeslemetry, lireRelaisTeslemetry, enregistrerRelaisTeslemetry, vehiculesTeslemetry, configTeslemetry, testerFluxTeslemetry, TeslaTeslemetry } from './sources/teslemetry.js';
 import { resumerConfigTeslemetry } from './lib/teslemetry.js';
+import { TeslaBluetooth, lireVin, enregistrerVin } from './sources/teslaBluetooth.js';
 import { Simulation } from './sources/simulation.js';
 import { resumeTrajet, majHistorique, historiqueCsv, texteDate, texteHeure } from './lib/historique.js';
 import { fusionnerHistoriques, retirerSupprimes } from './lib/sauvegarde.js';
@@ -34,6 +35,8 @@ const limites = new SpeedLimitService(); // OpenStreetMap : secours
 let mapbox = new MapboxLimitService(); // Mapbox : source principale si une clé est enregistrée
 const meteo = new WeatherService();
 let tesla = new TeslaNonConnectee();
+// Adresse ?bluetooth=1 : la voiture est lue par son propre Bluetooth, sans Teslemetry ni boîtier Teslogic
+const bluetooth = params.has('bluetooth') ? new TeslaBluetooth(() => planifierAffichage()) : null;
 const teslogic = new Teslogic(); // boîtier branché sur la voiture (Bluetooth) : prioritaire quand il émet
 // Radars fixes de vitesse (outils/radars.py) : seulement pour afficher « Zone de danger », jamais leur position
 let radars = [];
@@ -100,6 +103,7 @@ function surPosition(p) {
   etat.radarZone = zone.radar;
   if (zone.entree) sonZoneDanger(); // son distinct des bips de la voiture, une fois à l'entrée
   etat.meteo = meteo.update(p);
+  bluetooth?.position(p); // itinéraire à calculer
   if ('vitesseGpsKmh' in tesla) tesla.vitesseGpsKmh = p.speed * 3.6; // sert à deviner l'unité du régulateur
   if (simulation) simulation.ventDeFaceMs = ventRelatif()?.face / 3.6 || 0; // la vraie météo influence la conso simulée
   planifierAffichage();
@@ -175,7 +179,7 @@ function surTesla(d) {
   const avaitDestination = navigationActive(etat.nav);
   for (const c of CHAMPS_NAV) if (c in d) etat.nav[c] = d[c];
   if ('minutesArrivee' in d) etat.navRecueLe = d.t;
-  if ('minutesArrivee' in d || 'destinationPos' in d) verifierPrechauffage(d.t);
+  if (!bluetooth && ('minutesArrivee' in d || 'destinationPos' in d)) verifierPrechauffage(d.t);
   const bascule = basculeAuto(avaitDestination, navigationActive(etat.nav));
   if (bascule) changerModeNavigation(bascule === 'ouvrir');
   etat.derniereTesla = d.t;
@@ -284,11 +288,13 @@ function calculerEcran() {
     },
     carte: { position: p, cap: p?.heading, vitesseKmh: speedKmh, trace: etat.nav.trace, destinationPos: etat.nav.destinationPos,
       stations: stationsProches(bornes, p) },
+    // liaison Bluetooth directe : message et bouton tant que la voiture n'est pas connectée
+    bluetooth: bluetooth && bluetooth.etat !== 'connectee' ? { message: bluetooth.message, bouton: { cle: 'Ajouter la clé', eteinte: 'Connecter' }[bluetooth.etat] ?? null } : null,
     statuts: {
       'st-gps': Date.now() - etat.recuLe < 10000 ? 'ok' : 'attente',
       'st-osm': etat.sourceLimite === 'Mapbox' ? (mapbox.etat === 'refuse' ? 'erreur' : mapbox.etat) : limites.etat,
       'st-meteo': meteo.etat,
-      'st-tesla': tesla.etat === 'simulation' ? 'simulation' : teslaRecente ? 'ok' : 'erreur',
+      'st-tesla': tesla.etat === 'simulation' ? 'simulation' : teslaRecente ? 'ok' : bluetooth && bluetooth.etat !== 'erreur' ? 'attente' : 'erreur',
       'st-can': mode === 'demo' ? 'simulation' : canRecente() ? 'ok' : teslogic.etat === 'connexion' ? 'attente' : teslogic.etat === 'deconnecte' ? '' : 'erreur',
     },
   };
@@ -317,12 +323,19 @@ async function demarrer(nouveauMode, reprendre) {
   if (mode === 'demo') {
     const sim = new Simulation(Number(params.get('vitesse')) || 1);
     simulation = sim;
-    tesla = sim;
-    sim.start(surPosition, surTesla);
-    arreter = () => sim.stop();
+    tesla = bluetooth ?? sim;
+    if (bluetooth) {
+      bluetooth.start(surTesla);
+      bluetooth.demarrerDemo();
+      sim.start(surPosition, (m) => bluetooth.simuler(m));
+    } else sim.start(surPosition, surTesla);
+    arreter = () => {
+      sim.stop();
+      bluetooth?.stop();
+    };
   } else {
     simulation = null;
-    tesla = lireJetonTeslemetry() ? new TeslaTeslemetry() : new TeslaNonConnectee(); // données de la voiture : Teslemetry
+    tesla = bluetooth ?? (lireJetonTeslemetry() ? new TeslaTeslemetry() : new TeslaNonConnectee()); // données de la voiture : Teslemetry
     tesla.start(surTesla);
     lancerGps();
     arreter = () => {
@@ -470,6 +483,7 @@ document.addEventListener('visibilitychange', () => {
 });
 
 function preparerAccueil() {
+  if (bluetooth) $('info-vin').textContent = lireVin() ? `VIN enregistré : …${lireVin().slice(-4)}` : 'Aucun VIN. Sur l\'écran de la voiture : Contrôles → Logiciel.';
   $('btn-reprendre').hidden = !localStorage.getItem('trajet');
   afficherHistorique(lireHistorique(), mode === 'demo');
   afficherInfoSauvegarde();
@@ -528,6 +542,14 @@ async function testerTeslemetry() {
 // ---------- Boutons ----------
 // En réel, le toucher sur « Démarrer » sert aussi à choisir le boîtier Teslogic (le navigateur l'exige).
 const demarrerReel = (reprendre) => {
+  if (bluetooth) {
+    $('message').textContent = !bluetoothDisponible() ? 'Bluetooth indisponible : sur iPhone, ouvre cette page dans un onglet Safari avec l\'extension beacio activée.'
+      : !lireVin() ? 'Enregistre d\'abord le VIN de la voiture (Réglages).' : '';
+    if ($('message').textContent) return;
+    bluetooth.connecter(); // tout de suite : la fenêtre de choix doit s'ouvrir pendant le toucher
+    demarrer('reel', reprendre);
+    return;
+  }
   if (bluetoothDisponible() && teslogic.etat !== 'ok') connecterTeslogic();
   demarrer('reel', reprendre);
 };
@@ -551,6 +573,18 @@ $('st-can').addEventListener('click', (ev) => {
   else connecterTeslogic(teslogic.etat === 'erreur'); // échec avec le boîtier mémorisé : on le fait choisir
   planifierAffichage();
 });
+if (bluetooth) {
+  $('st-can').hidden = true; // pas de boîtier Teslogic ici
+  $('reglage-vin').hidden = false;
+  $('sous-titre').textContent = 'Tesla Model Y · Bluetooth seul';
+  $('btn-bluetooth').onclick = () => (bluetooth.etat === 'cle' ? bluetooth.ajouterCle() : bluetooth.connecter());
+  $('btn-vin').onclick = () => {
+    const ok = enregistrerVin($('vin').value);
+    preparerAccueil();
+    if (ok) $('vin').value = '';
+    else $('info-vin').textContent = 'Un VIN a 17 lettres et chiffres, sans I, O ni Q.';
+  };
+}
 $('cockpit').addEventListener('click', (ev) => {
   if (!ev.target.closest('button, a')) changerModeNavigation(!modeNavigation);
 });
