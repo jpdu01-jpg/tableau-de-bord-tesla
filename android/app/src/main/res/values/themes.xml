@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <style name="Theme.TableauDeBord" parent="android:Theme.Material.NoActionBar">
+    <item name="android:windowBackground">@color/fond</item>
+  </style>
+  <color name="fond">#05070A</color>
+</resources>
