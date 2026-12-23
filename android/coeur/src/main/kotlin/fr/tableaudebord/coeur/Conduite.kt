@@ -93,6 +93,10 @@ class Conduite(var trajet: Trajet = Trajet()) {
   private var parque: Boolean? = null
   /** Dernier rapport de boîte connu (boîtier, Teslemetry ; « P » aussi quand la voiture s'endort). */
   private var dernierRapport: String? = null
+  /** Voiture en P : quelqu'un à bord, d'après son Bluetooth (null : pas encore demandé), et heure de cette réponse. */
+  private var conducteurABord: Boolean? = null
+  private var presenceLe = 0.0
+  private var endormie = false // d'après Teslemetry
 
   fun boitierRecent(maintenant: Double): Boolean = maintenant - dernierBoitier < BOITIER_VALIDE_MS
 
@@ -129,6 +133,10 @@ class Conduite(var trajet: Trajet = Trajet()) {
   /** Rapport de boîte : la mise en P marque la fin probable du trajet. Renvoie true au moment où la voiture se gare. */
   private fun noterRapport(r: String): Boolean {
     dernierRapport = r
+    if (r != "P") {
+      conducteurABord = null
+      endormie = false
+    }
     if (r == "P") {
       val vientDeSeGarer = parque != true
       parque = true
@@ -161,9 +169,28 @@ class Conduite(var trajet: Trajet = Trajet()) {
 
   /** État de la voiture Teslemetry : endormie ou hors ligne = garée. Renvoie true si elle vient de se garer. */
   fun recevoirEtatVoiture(etat: String): Boolean {
+    endormie = etat == "asleep"
     if (etat != "asleep" && etat != "offline") return false
     chauffageBatterie = false // voiture endormie : plus de chauffage
     return noterRapport("P")
+  }
+
+  /** Réponse de la voiture garée, par Bluetooth : y a-t-il quelqu'un à bord ? */
+  fun recevoirPresence(aBord: Boolean, t: Double) {
+    conducteurABord = aBord
+    presenceLe = t
+    if (aBord) endormie = false
+  }
+
+  /**
+   * Voiture en veille : en P, et plus personne à bord, ou son Bluetooth ne répond plus (endormie, ou téléphone emporté),
+   * ou endormie selon Teslemetry. Jamais pendant que le GPS voit la voiture rouler. L'écran du téléphone peut s'éteindre.
+   */
+  fun voitureEnVeille(maintenant: Double): Boolean {
+    if (dernierRapport != "P") return false
+    val p = position
+    if (p != null && maintenant - p.t < POSITION_RECENTE_MS && (p.vitesse ?: 0.0) * 3.6 >= VITESSE_DEPART_KMH) return false
+    return endormie || conducteurABord == false || (conducteurABord == true && maintenant - presenceLe > PRESENCE_VALIDE_MS)
   }
 
   data class SuiteTesla(val bascule: Bascule?, val gare: Boolean)
@@ -259,6 +286,8 @@ class Conduite(var trajet: Trajet = Trajet()) {
     /** Au-delà de 3 s sans paquet du boîtier (qui émet plusieurs fois par seconde), on revient aux autres sources. */
     const val BOITIER_VALIDE_MS = 3000.0
     const val TESLA_VALIDE_MS = 30000.0
+    const val POSITION_RECENTE_MS = 30000.0
+    const val PRESENCE_VALIDE_MS = 60000.0 // demandée toutes les 10 s
     const val BATTERIE_VALIDE_MS = 10 * 60000.0
   }
 }

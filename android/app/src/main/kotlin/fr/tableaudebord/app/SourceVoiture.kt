@@ -46,6 +46,7 @@ class SourceVoiture(private val contexte: Context, private val portee: Coroutine
   private var appareil: BluetoothDevice? = null // déjà trouvé : reconnexion sans nouvelle recherche, même écran éteint
   private var vinConnu = ""
   private var ajouterCle = false
+  private var surPresence: (Boolean) -> Unit = {}
   private val aleatoire = SecureRandom()
   private fun hasard(n: Int) = ByteArray(n).also(aleatoire::nextBytes)
   private fun horloge() = SystemClock.elapsedRealtime().toDouble()
@@ -54,9 +55,10 @@ class SourceVoiture(private val contexte: Context, private val portee: Coroutine
     get() = Build.VERSION.SDK_INT < 31 ||
       listOf(BLUETOOTH_SCAN, BLUETOOTH_CONNECT).all { contexte.checkSelfPermission(it) == PERMISSION_GRANTED }
 
-  /** `surMessage` : appelé à chaque lecture. Se reconnecte tout seul jusqu'à arreter(). */
-  fun demarrer(surMessage: (MessageTesla) -> Unit) {
+  /** `surMessage` : appelé à chaque lecture ; `surPresence` : voiture en P, quelqu'un à bord ? Se reconnecte tout seul jusqu'à arreter(). */
+  fun demarrer(surMessage: (MessageTesla) -> Unit, surPresence: (Boolean) -> Unit) {
     arreter()
+    this.surPresence = surPresence
     val vin = reglages.vin
     if (!vinValide(vin)) return
     if (!autorisee) {
@@ -125,13 +127,14 @@ class SourceVoiture(private val contexte: Context, private val portee: Coroutine
     var prochaineLente = 0.0 // charge et climatisation : toutes les 30 s
     var lente = Donnees.CHARGE
     var gareeDepuis: Double? = null
+    var prochainePresence = 0.0 // voiture en P : toutes les 10 s
     while (true) {
       if (!session.prete) ouvrirSession(lien, session, cle.publique)
 
       // Garée depuis longtemps : on n'interroge plus l'écran, pour laisser la voiture s'endormir.
       if (gareeDepuis?.let { horloge() - it > GAREE_LONGTEMPS_MS } == true) {
         dire(EtatVoiture.CONNECTEE, "Voiture garée : lecture en pause")
-        if (presence(lien) == true) gareeDepuis = null else delay(10000)
+        if (presence(lien)?.also(surPresence) == true) gareeDepuis = null else delay(10000)
         continue
       }
 
@@ -152,6 +155,10 @@ class SourceVoiture(private val contexte: Context, private val portee: Coroutine
             if (quoi == Donnees.CHARGE) lente = Donnees.CLIMAT
             else { lente = Donnees.CHARGE; prochaineLente = horloge() + 30000 }
             continue // la conduite tout de suite après
+          }
+          if (gareeDepuis != null && horloge() >= prochainePresence) {
+            prochainePresence = horloge() + 10000
+            presence(lien)?.let(surPresence)
           }
           delay(if (gareeDepuis == null) 700 else 3000)
         }

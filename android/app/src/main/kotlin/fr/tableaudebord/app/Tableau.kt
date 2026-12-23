@@ -87,6 +87,9 @@ class Tableau(private val contexte: Context) {
   var modeCarte by mutableStateOf(false)
   var reglagesOuverts by mutableStateOf(false)
     private set
+  /** Faux quand la voiture est en veille : le téléphone peut éteindre son écran. */
+  var garderEcranAllume by mutableStateOf(true)
+    private set
   val position: PositionGPS? get() = conduite.position
 
   private val demo get() = mode == Mode.DEMO
@@ -115,7 +118,7 @@ class Tableau(private val contexte: Context) {
     } else {
       if (gps.autorise) ServiceTrajet.demarrer(contexte) // garde le GPS actif écran verrouillé
       gps.demarrer { surPosition(it, System.currentTimeMillis().toDouble()) }
-      voiture.demarrer(::surVoiture)
+      voiture.demarrer(::surVoiture, ::surPresence)
       teslemetry.demarrer(::surTeslemetry, ::surEtatVoiture) // sans jeton : ne fait rien
       minuteries = listOf(toutesLes(1000) { rafraichir(System.currentTimeMillis().toDouble()) }) // horloge et durée
     }
@@ -156,7 +159,7 @@ class Tableau(private val contexte: Context) {
     if (mode != Mode.REEL) voiture.arreter()
   }
 
-  fun connecterVoiture() = voiture.demarrer(::surVoiture)
+  fun connecterVoiture() = voiture.demarrer(::surVoiture, ::surPresence)
 
   /** Jeton vide : retour au fonctionnement sans Teslemetry, tout de suite. */
   fun enregistrerJetonTeslemetry(jeton: String) {
@@ -179,6 +182,7 @@ class Tableau(private val contexte: Context) {
   private fun rafraichir(maintenant: Double) {
     maintenantMs = maintenant
     ecran = conduite.ecran(maintenant, demo)
+    garderEcranAllume = demo || !conduite.voitureEnVeille(maintenant)
     etatGps = gps.etat
     etatCartes = if (conduite.sourceLimite == SourceLimite.MAPBOX) mapbox.etat else osm.etat
     infoItineraire = if (demo) null else itineraire.info
@@ -211,6 +215,10 @@ class Tableau(private val contexte: Context) {
     if (mode != Mode.REEL) return
     val maintenant = System.currentTimeMillis().toDouble()
     surTesla(fusion.parBluetooth(m, maintenant), maintenant)
+  }
+
+  private fun surPresence(aBord: Boolean) {
+    if (mode == Mode.REEL) conduite.recevoirPresence(aBord, System.currentTimeMillis().toDouble())
   }
 
   private fun surTeslemetry(m: MessageTesla) {

@@ -6,34 +6,46 @@
 // approche, une seule fois par borne.
 package fr.tableaudebord.coeur
 
+import java.text.Normalizer
 import java.util.Locale
 
-/** Distance maximale entre la destination de la voiture et une borne de la liste pour dire « c'est cette borne ». */
+/** Distance maximale entre la destination et une borne de la liste, quand le nom de la destination parle d'une borne. */
 const val RAYON_BORNE_M = 400.0
+/** Sans ce nom (adresse, coordonnées envoyées par la commande Siri) : il faut viser la borne elle-même. */
+const val RAYON_BORNE_EXACT_M = 30.0
 
 /** Arrivée trop proche : la commande arriverait trop tard pour servir. */
 const val MINUTES_MIN_PRECHAUFFAGE = 2.0
 
 private val NOMS_NON_TESLA = listOf("electra", "ionity", "atlante", "fastned", "allego", "totalenergies", "powerdot", "power dot",
   "zunder", "vianeo", "ewiva", "enbw", "aral pulse", "shell recharge")
+/** Mots qui désignent une borne, sans nom de réseau. */
+private val MOTS_BORNE = Regex("\\b(recharge|charging|charger|chargeurs?|bornes?)\\b")
+private val ACCENTS = Regex("\\p{M}+")
 private val NOMS_RESEAUX = mapOf("electra" to "Electra", "ionity" to "Ionity", "atlante" to "Atlante")
 
 /** Borne non Tesla reconnue : réseau de la liste (ou « autre ») et nom affiché. */
 data class BorneNonTesla(val reseau: String, val nom: String)
 
 /**
- * La destination est-elle une borne rapide non Tesla ? La borne la plus proche de la liste décide (un Superchargeur
- * au même endroit : la voiture s'en charge) ; sans borne de la liste à proximité, on regarde le nom de la destination.
+ * La destination est-elle une borne rapide non Tesla ? Être près d'une borne ne suffit pas (un magasin a souvent des
+ * bornes sur son parking) : le nom de la destination doit parler d'une borne, ou la destination être la borne
+ * elle-même. La borne la plus proche de la liste donne le réseau (un Superchargeur au même endroit : la voiture s'en
+ * charge) ; sans borne proche, le nom seul décide.
  */
 fun borneNonTesla(destinationPos: Point?, destinationNom: String?, bornes: List<Borne>): BorneNonTesla? {
   if (destinationPos == null) return null
-  val proche = bornes.minByOrNull { distanceM(destinationPos, it.point) }
-  if (proche != null && distanceM(destinationPos, proche.point) <= RAYON_BORNE_M) {
-    return if (proche.reseau == "tesla") null else BorneNonTesla(proche.reseau, NOMS_RESEAUX[proche.reseau] ?: proche.reseau)
-  }
-  val nom = destinationNom.orEmpty().lowercase()
+  val nom = Normalizer.normalize(destinationNom.orEmpty(), Normalizer.Form.NFD).replace(ACCENTS, "").lowercase()
   if ("supercharg" in nom || "tesla" in nom) return null
-  val trouve = NOMS_NON_TESLA.firstOrNull { it in nom } ?: return null
+  val reseauDuNom = NOMS_NON_TESLA.firstOrNull { it in nom }
+  val proche = bornes.minByOrNull { distanceM(destinationPos, it.point) }
+  val distance = proche?.let { distanceM(destinationPos, it.point) }
+  if (proche != null && distance != null && distance <= RAYON_BORNE_M) {
+    if (proche.reseau == "tesla") return null
+    if (reseauDuNom == null && !MOTS_BORNE.containsMatchIn(nom) && distance > RAYON_BORNE_EXACT_M) return null
+    return BorneNonTesla(proche.reseau, NOMS_RESEAUX[proche.reseau] ?: proche.reseau)
+  }
+  val trouve = reseauDuNom ?: return null
   return BorneNonTesla("autre", NOMS_RESEAUX[trouve] ?: trouve.split(' ').joinToString(" ") { m -> m.replaceFirstChar { it.uppercase() } })
 }
 

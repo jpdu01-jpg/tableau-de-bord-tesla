@@ -37,6 +37,27 @@ class ConduiteTest {
     assertTrue(c.recevoirEtatVoiture("asleep"))
     assertTrue(c.gps(roule(48.002, 5000 + 5 * min)))
   }
+  @Test fun `voiture en veille, l'ecran peut s'eteindre`() {
+    val c = Conduite()
+    assertFalse(c.voitureEnVeille(0.0)) // rien reçu de la voiture : on garde l'écran allumé
+    c.tesla(DonneesTesla(rapport = "D"), 0.0); assertFalse(c.voitureEnVeille(10 * min))
+    c.tesla(DonneesTesla(rapport = "P"), 0.0); assertFalse(c.voitureEnVeille(10 * min)) // en P, présence inconnue
+    c.recevoirPresence(true, 0.0); assertFalse(c.voitureEnVeille(30000.0)) // en charge, conducteur à bord
+    assertTrue(c.voitureEnVeille(2 * min)) // la voiture ne répond plus
+    c.recevoirPresence(true, 2 * min); assertFalse(c.voitureEnVeille(2 * min))
+    c.recevoirPresence(false, 3 * min); assertTrue(c.voitureEnVeille(3 * min)) // conducteur descendu
+    c.gps(roule(48.0, 3 * min)); assertFalse(c.voitureEnVeille(3 * min)) // le GPS voit la voiture rouler
+    c.tesla(DonneesTesla(rapport = "D"), 4 * min); assertFalse(c.voitureEnVeille(4 * min))
+    c.tesla(DonneesTesla(rapport = "P"), 5 * min); assertFalse(c.voitureEnVeille(5 * min)) // l'ancienne absence est oubliée
+  }
+  @Test fun `voiture endormie selon Teslemetry, puis reveillee`() {
+    val c = Conduite()
+    c.recevoirEtatVoiture("asleep"); assertTrue(c.voitureEnVeille(0.0))
+    c.recevoirPresence(true, 0.0); assertFalse(c.voitureEnVeille(0.0)) // conducteur revenu
+    c.recevoirEtatVoiture("asleep")
+    c.recevoirEtatVoiture("online"); assertFalse(c.voitureEnVeille(0.0))
+    c.recevoirEtatVoiture("offline"); assertFalse(c.voitureEnVeille(0.0)) // sans réseau (tunnel, parking) : pas une veille
+  }
   @Test fun `boitier prioritaire tant qu'il emet`() {
     val c = Conduite()
     c.gps(roule(48.0, 0.0)) // GPS : 72 km/h

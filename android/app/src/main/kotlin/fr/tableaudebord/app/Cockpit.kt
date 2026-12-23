@@ -120,8 +120,9 @@ private fun CompteursCompacts(t: Tableau, e: Ecran, modifier: Modifier) {
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
       Tuile("Puissance", textePuissance(e.puissanceKw).trim(), "kW", if ((e.puissanceKw ?: 0.0) < 0) "récupération" else "")
       val pct = e.batteriePct
-      Tuile("Batterie", nombre(pct), "%", listOfNotNull(e.tempBatterieC?.let { "${nombre(it)} °C" }, if (e.chauffageBatterie) "♨ préchauffage" else null).joinToString(" · "),
-        couleur = if (pct == null) Texte else if (pct <= 10) Rouge else if (pct <= 20) Ambre else Texte)
+      Tuile("Batterie", nombre(pct), "%", listOfNotNull(e.tempBatterieC?.let { "${nombre(it)} °C" }, if (e.chauffageBatterie) "préchauffage" else null).joinToString(" · "),
+        couleur = if (pct == null) Texte else if (pct <= 10) Rouge else if (pct <= 20) Ambre else Texte,
+        chauffe = e.chauffageBatterie)
     }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
       Tuile("Conso", texteConsoInstantanee(e.consoInstantanee).trim(), "kWh/100", "moyenne ${nombre(e.moyenneKwh100, 1)}",
@@ -136,10 +137,13 @@ private fun CompteursCompacts(t: Tableau, e: Ecran, modifier: Modifier) {
 
 /** Case titrée : gros chiffre et unité, détail plus petit dessous. */
 @Composable
-private fun androidx.compose.foundation.layout.RowScope.Tuile(legende: String, valeur: String, unite: String, detail: String, couleur: Color = Texte, teinte: Color? = null) {
+private fun androidx.compose.foundation.layout.RowScope.Tuile(legende: String, valeur: String, unite: String, detail: String, couleur: Color = Texte, teinte: Color? = null, chauffe: Boolean = false) {
   Column(Modifier.weight(1f).cadre(12.dp, teinte?.copy(alpha = 0.14f) ?: Verre, teinte ?: Bord).padding(horizontal = 12.dp, vertical = 6.dp)) {
     Legende(legende)
-    Valeur(valeur, unite, 24.sp, couleur)
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+      Valeur(valeur, unite, 24.sp, couleur)
+      if (chauffe) Text("♨", color = Ambre, fontSize = 20.sp) // préchauffage en marche, comme sur l'écran sans carte
+    }
     Text(detail.ifEmpty { " " }, color = Doux, fontSize = 11.sp, lineHeight = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
   }
 }

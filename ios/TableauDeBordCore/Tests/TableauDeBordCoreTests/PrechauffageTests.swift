@@ -11,8 +11,20 @@ private let bornes = [electra, tesla, ionityPresTesla]
 
 @Test("préchauffage : une borne Electra de la liste est reconnue, même à 200 m près") func prechauffageElectra() {
   #expect(borneNonTesla(destinationPos: electra.point, destinationNom: "Électra", bornes: bornes)?.nom == "Electra")
-  #expect(borneNonTesla(destinationPos: destination(electra.point, cap: 90, distance: 200), destinationNom: nil, bornes: bornes)?.reseau == "electra")
-  #expect(borneNonTesla(destinationPos: destination(electra.point, cap: 90, distance: rayonBorneM + 100), destinationNom: nil, bornes: bornes) == nil)
+  #expect(borneNonTesla(destinationPos: destination(electra.point, cap: 90, distance: 200), destinationNom: "Électra Aire de X", bornes: bornes)?.reseau == "electra")
+  #expect(borneNonTesla(destinationPos: destination(electra.point, cap: 90, distance: rayonBorneM + 100), destinationNom: "Station de recharge", bornes: bornes) == nil)
+}
+
+@Test("préchauffage : un magasin près d'une borne n'est pas une borne") func prechauffageMagasin() {
+  func borne(_ nom: String?, _ distance: Double = 150) -> BorneNonTesla? {
+    borneNonTesla(destinationPos: destination(electra.point, cap: 90, distance: distance), destinationNom: nom, bornes: bornes)
+  }
+  #expect(borne("Grand Frais") == nil)
+  #expect(borne(nil) == nil) // nom pas encore reçu : on attend
+  #expect(borne("Osborne") == nil)
+  #expect(borne("Station de recharge")?.nom == "Electra")
+  #expect(borne("Tesla Supercharger") == nil)
+  #expect(borne("12 rue des Lilas", 10)?.nom == "Electra") // envoyée par la commande Siri
 }
 
 @Test("préchauffage : rien vers un Superchargeur, ni vers une adresse quelconque") func prechauffageRien() {

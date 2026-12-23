@@ -13,8 +13,15 @@ class PrechauffageTest {
 
   @Test fun `borne Electra de la liste reconnue, meme a 200 m pres`() {
     assertEquals("Electra", borneNonTesla(electra.point, "Électra", bornes)?.nom)
-    assertEquals("electra", borneNonTesla(destination(electra.point, 90.0, 200.0), null, bornes)?.reseau)
-    assertNull(borneNonTesla(destination(electra.point, 90.0, RAYON_BORNE_M + 100), null, bornes))
+    assertEquals("electra", borneNonTesla(destination(electra.point, 90.0, 200.0), "Électra Aire de X", bornes)?.reseau)
+    assertNull(borneNonTesla(destination(electra.point, 90.0, RAYON_BORNE_M + 100), "Station de recharge", bornes))
+  }
+  @Test fun `un magasin pres d'une borne n'est pas une borne`() {
+    fun borne(nom: String?, distance: Double = 150.0) = borneNonTesla(destination(electra.point, 90.0, distance), nom, bornes)
+    assertNull(borne("Grand Frais")); assertNull(borne("Osborne")); assertNull(borne("Tesla Supercharger"))
+    assertNull(borne(null)) // nom pas encore reçu : on attend
+    assertEquals("Electra", borne("Station de recharge")?.nom)
+    assertEquals("Electra", borne("12 rue des Lilas", 10.0)?.nom) // envoyée par la commande Siri
   }
   @Test fun `rien vers un Superchargeur ni une adresse quelconque`() {
     assertNull(borneNonTesla(tesla.point, "Supercharger Beaune", bornes))

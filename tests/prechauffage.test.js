@@ -9,8 +9,18 @@ const bornes = [ELECTRA, TESLA, IONITY_PRES_TESLA];
 
 test('préchauffage : une borne Electra de la liste est reconnue, même à 200 m près', () => {
   egal(borneNonTesla(ELECTRA, 'Électra', bornes)?.nom, 'Electra');
-  egal(borneNonTesla(destination(ELECTRA, 90, 200), null, bornes)?.reseau, 'electra');
-  egal(borneNonTesla(destination(ELECTRA, 90, RAYON_BORNE_M + 100), null, bornes), null);
+  egal(borneNonTesla(destination(ELECTRA, 90, 200), 'Électra Aire de X', bornes)?.reseau, 'electra');
+  egal(borneNonTesla(destination(ELECTRA, 90, RAYON_BORNE_M + 100), 'Station de recharge', bornes), null);
+});
+
+test('préchauffage : un magasin près d\'une borne n\'est pas une borne', () => {
+  const pres = destination(ELECTRA, 90, 150);
+  egal(borneNonTesla(pres, 'Grand Frais', bornes), null);
+  egal(borneNonTesla(pres, null, bornes), null); // nom pas encore reçu : on attend
+  egal(borneNonTesla(pres, 'Osborne', bornes), null);
+  egal(borneNonTesla(pres, 'Station de recharge', bornes)?.nom, 'Electra');
+  egal(borneNonTesla(pres, 'Tesla Supercharger', bornes), null);
+  egal(borneNonTesla(destination(ELECTRA, 90, 10), '12 rue des Lilas', bornes)?.nom, 'Electra'); // envoyée par la commande Siri
 });
 
 test('préchauffage : rien vers un Superchargeur (la voiture préchauffe seule), ni vers une adresse quelconque', () => {

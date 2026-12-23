@@ -7,14 +7,18 @@
 // approche, une seule fois par borne.
 import Foundation
 
-/// Distance maximale entre la destination de la voiture et une borne de la liste pour dire « c'est cette borne ».
+/// Distance maximale entre la destination et une borne de la liste, quand le nom de la destination parle d'une borne.
 public let rayonBorneM = 400.0
+/// Sans ce nom (adresse, coordonnées envoyées par la commande Siri) : il faut viser la borne elle-même.
+public let rayonBorneExactM = 30.0
 
 /// Arrivée trop proche : la commande arriverait trop tard pour servir.
 public let minutesMinPrechauffage = 2.0
 
 private let nomsNonTesla = ["electra", "ionity", "atlante", "fastned", "allego", "totalenergies", "powerdot", "power dot",
                             "zunder", "vianeo", "ewiva", "enbw", "aral pulse", "shell recharge"]
+/// Mots qui désignent une borne, sans nom de réseau.
+private let motsBorne: Set<String> = ["recharge", "charging", "charger", "chargeur", "chargeurs", "borne", "bornes"]
 private let nomsReseaux = ["electra": "Electra", "ionity": "Ionity", "atlante": "Atlante"]
 
 /// Borne non Tesla reconnue : réseau de la liste (ou « autre ») et nom affiché.
@@ -23,10 +27,15 @@ public struct BorneNonTesla: Equatable, Sendable {
   public var nom: String
 }
 
-/// La destination est-elle une borne rapide non Tesla ? La borne la plus proche de la liste décide (un Superchargeur
-/// au même endroit : la voiture s'en charge) ; sans borne de la liste à proximité, on regarde le nom de la destination.
+/// La destination est-elle une borne rapide non Tesla ? Être près d'une borne ne suffit pas (un magasin a souvent des
+/// bornes sur son parking) : le nom de la destination doit parler d'une borne, ou la destination être la borne
+/// elle-même. La borne la plus proche de la liste donne le réseau (un Superchargeur au même endroit : la voiture s'en
+/// charge) ; sans borne proche, le nom seul décide.
 public func borneNonTesla(destinationPos: Point?, destinationNom: String?, bornes: [Borne]) -> BorneNonTesla? {
   guard let pos = destinationPos else { return nil }
+  let nom = (destinationNom ?? "").folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "fr_FR"))
+  if nom.contains("supercharg") || nom.contains("tesla") { return nil }
+  let reseauDuNom = nomsNonTesla.first { nom.contains($0) }
   var proche: Borne?
   var dMin = Double.infinity
   for b in bornes {
@@ -34,11 +43,12 @@ public func borneNonTesla(destinationPos: Point?, destinationNom: String?, borne
     if d < dMin { (proche, dMin) = (b, d) }
   }
   if let proche, dMin <= rayonBorneM {
-    return proche.reseau == "tesla" ? nil : BorneNonTesla(reseau: proche.reseau, nom: nomsReseaux[proche.reseau] ?? proche.reseau)
+    if proche.reseau == "tesla" { return nil }
+    let parleDeBorne = reseauDuNom != nil || !motsBorne.isDisjoint(with: nom.components(separatedBy: CharacterSet.alphanumerics.inverted))
+    if !parleDeBorne && dMin > rayonBorneExactM { return nil }
+    return BorneNonTesla(reseau: proche.reseau, nom: nomsReseaux[proche.reseau] ?? proche.reseau)
   }
-  let nom = (destinationNom ?? "").lowercased()
-  if nom.contains("supercharg") || nom.contains("tesla") { return nil }
-  guard let trouve = nomsNonTesla.first(where: { nom.contains($0) }) else { return nil }
+  guard let trouve = reseauDuNom else { return nil }
   return BorneNonTesla(reseau: "autre", nom: nomsReseaux[trouve] ?? trouve.capitalized)
 }
 

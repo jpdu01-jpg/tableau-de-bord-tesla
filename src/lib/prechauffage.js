@@ -7,23 +7,32 @@
 // le tableau de bord lance le préchauffage quand l'arrivée approche, une seule fois par borne.
 import { distanceM } from './geo.js';
 
-/** Distance maximale entre la destination de la voiture et une borne de la liste pour dire « c'est cette borne ». */
+/** Distance maximale entre la destination et une borne de la liste, quand le nom de la destination parle d'une borne. */
 export const RAYON_BORNE_M = 400;
+/** Sans ce nom (adresse, coordonnées envoyées par la commande Siri) : il faut viser la borne elle-même. */
+export const RAYON_BORNE_EXACT_M = 30;
 
 /** Noms de réseaux rapides non Tesla, pour une borne absente de data/bornes.json (Fastned, étranger…). */
 const NOMS_NON_TESLA = /electra|ionity|atlante|fastned|allego|totalenergies|power ?dot|zunder|vianeo|ewiva|enbw|aral pulse|shell recharge/i;
 const NOMS_TESLA = /supercharg|tesla/i;
+/** Mots qui désignent une borne, sans nom de réseau. */
+const MOTS_BORNE = /\b(recharge|charging|charger|chargeurs?|bornes?)\b/i;
+const sansAccents = (texte) => (texte || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 
 /** Nom affiché de chaque réseau de la liste. */
 const NOMS_RESEAUX = { electra: 'Electra', ionity: 'Ionity', atlante: 'Atlante' };
 
 /**
  * La destination est-elle une borne rapide non Tesla ? Renvoie { reseau, nom } ou null.
- * La borne la plus proche de la liste décide (un Superchargeur au même endroit : la voiture s'en charge) ;
- * sans borne de la liste à proximité, on regarde le nom de la destination.
+ * Être près d'une borne ne suffit pas (un magasin a souvent des bornes sur son parking) : le nom de la destination
+ * doit parler d'une borne, ou la destination être la borne elle-même. La borne la plus proche de la liste donne le
+ * réseau (un Superchargeur au même endroit : la voiture s'en charge) ; sans borne proche, le nom seul décide.
  */
 export function borneNonTesla(destinationPos, destinationNom, bornes) {
   if (!destinationPos || destinationPos.lat == null) return null;
+  const nom = sansAccents(destinationNom);
+  if (NOMS_TESLA.test(nom)) return null;
+  const reseauDuNom = nom.match(NOMS_NON_TESLA)?.[0];
   let proche = null;
   let dMin = Infinity;
   for (const b of bornes ?? []) {
@@ -31,11 +40,11 @@ export function borneNonTesla(destinationPos, destinationNom, bornes) {
     if (d < dMin) [proche, dMin] = [b, d];
   }
   if (proche && dMin <= RAYON_BORNE_M) {
-    return proche.reseau === 'tesla' ? null : { reseau: proche.reseau, nom: NOMS_RESEAUX[proche.reseau] || proche.reseau };
+    if (proche.reseau === 'tesla') return null;
+    if (!reseauDuNom && !MOTS_BORNE.test(nom) && dMin > RAYON_BORNE_EXACT_M) return null;
+    return { reseau: proche.reseau, nom: NOMS_RESEAUX[proche.reseau] || proche.reseau };
   }
-  const nom = destinationNom || '';
-  if (NOMS_NON_TESLA.test(nom) && !NOMS_TESLA.test(nom)) return { reseau: 'autre', nom: nom.match(NOMS_NON_TESLA)[0] };
-  return null;
+  return reseauDuNom ? { reseau: 'autre', nom: reseauDuNom } : null;
 }
 
 /**

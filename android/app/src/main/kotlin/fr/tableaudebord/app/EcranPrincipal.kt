@@ -37,7 +37,7 @@ fun EcranPrincipal(tableau: Tableau, demarrer: (reprendre: Boolean) -> Unit, con
       if (tableau.reglagesOuverts) EcranReglages(tableau, connecterVoiture)
       else if (tableau.mode == Mode.ACCUEIL) Accueil(tableau, demarrer)
       else {
-        EcranAllume()
+        if (tableau.garderEcranAllume) EcranAllume()
         BackHandler { } // le bouton retour ne ferme pas le trajet par accident : utiliser ■
         Cockpit(tableau)
       }
@@ -45,7 +45,7 @@ fun EcranPrincipal(tableau: Tableau, demarrer: (reprendre: Boolean) -> Unit, con
   }
 }
 
-/** L'écran reste allumé pendant le trajet. */
+/** L'écran reste allumé pendant le trajet, jusqu'à ce que la voiture se mette en veille. */
 @Composable
 private fun EcranAllume() {
   val vue = LocalView.current
