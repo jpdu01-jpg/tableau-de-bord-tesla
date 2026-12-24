@@ -29,6 +29,13 @@ final class Tableau {
   // Sources
   @ObservationIgnored let gps = SourceGPS()
   let teslogic = SourceTeslogic()
+  /// Bluetooth de la voiture elle-même, à la place du boîtier (choix dans les Réglages).
+  let voiture = SourceVoiture()
+  private(set) var lectureVoiture = Reglages.lectureVoiture
+  @ObservationIgnored private var fusion = FusionTesla()
+  @ObservationIgnored private let itineraire = SourceItineraire()
+  /// Message court sur l'itinéraire calculé par l'app (Bluetooth Tesla), affiché sur la carte.
+  private(set) var infoItineraire: String?
   @ObservationIgnored let teslemetry = SourceTeslemetry()
   @ObservationIgnored let mapbox = SourceMapbox()
   @ObservationIgnored let osm = SourceOSM()
@@ -54,6 +61,9 @@ final class Tableau {
     prechauffageCle = nil
     historique = Stockage.historique(demo: demo)
     dernierMouvementEnregistre = nil
+    lectureVoiture = Reglages.lectureVoiture
+    fusion = FusionTesla()
+    infoItineraire = nil
     maintenantMs = Date().timeIntervalSince1970 * 1000
     UIApplication.shared.isIdleTimerDisabled = true // l'écran reste allumé pendant le trajet
 
@@ -62,11 +72,16 @@ final class Tableau {
       ajouterMinuterie(1) { $0.tickDemo() }
     } else {
       gps.demarrer { [weak self] p in self?.surPosition(p, maintenant: Date().timeIntervalSince1970 * 1000) }
-      teslogic.demarrer { [weak self] d in self?.surBoitier(d) }
       let jeton = Reglages.jetonTeslemetry
+      if lectureVoiture == .teslogic {
+        teslogic.demarrer { [weak self] d in self?.surBoitier(d) }
+      } else {
+        itineraire.remettreAZero(attendreVoiture: !jeton.isEmpty)
+        connecterVoiture()
+      }
       if !jeton.isEmpty {
         teslemetry.demarrer(jeton: jeton,
-                            surMessage: { [weak self] m in self?.surTesla(m, t: Date().timeIntervalSince1970 * 1000) },
+                            surMessage: { [weak self] m in self?.surTeslemetry(m) },
                             surEtatVoiture: { [weak self] e in self?.surEtatVoiture(e) })
       }
       ajouterMinuterie(1) { $0.maintenantMs = Date().timeIntervalSince1970 * 1000 } // horloge et durée
@@ -81,6 +96,7 @@ final class Tableau {
     minuteries = []
     gps.arreter()
     teslogic.arreter()
+    voiture.arreter()
     teslemetry.arreter()
     simulation = nil
     let etaitReel = mode == .reel
@@ -96,6 +112,17 @@ final class Tableau {
     conduite.trajet = Trajet()
     sauvegarder()
     sauvegarderEnLigne()
+  }
+
+  /// Bluetooth Tesla : pendant un trajet, ou depuis les Réglages (pour ajouter la clé et essayer).
+  func connecterVoiture() {
+    voiture.demarrer { [weak self] m in self?.surVoiture(m) }
+  }
+
+  /// Hors trajet, la voiture n'est connectée que pendant que les Réglages sont ouverts.
+  func fermerReglages() {
+    lectureVoiture = Reglages.lectureVoiture
+    if mode != .reel { voiture.arreter() }
   }
 
   private func ajouterMinuterie(_ secondes: TimeInterval, _ action: @escaping (Tableau) -> Void) {
@@ -116,6 +143,13 @@ final class Tableau {
     }
     if conduite.entreeZoneDanger { Son.zoneDanger() } // son distinct des bips de la voiture, une fois à l'entrée
     choisirLimite(p)
+    if mode == .reel && lectureVoiture == .bluetoothTesla {
+      let nav = conduite.navigation
+      itineraire.mettreAJour(p, arrivee: nav.destinationPos, kmVoiture: nav.kmArrivee, maintenant: maintenant) { [weak self] trace in
+        self?.conduite.recevoirItineraire(trace)
+      }
+      if infoItineraire != itineraire.info { infoItineraire = itineraire.info }
+    }
     conduite.meteo = meteo.mettreAJour(p)
     teslemetry.vitesseGpsKmh = (p.vitesse ?? 0) * 3.6
     simulation?.ventDeFaceMs = (conduite.ecran(maintenant: maintenant).vent?.face ?? 0) / 3.6
@@ -141,8 +175,22 @@ final class Tableau {
     maintenantMs = t
   }
 
+  /// Lecture reçue de la voiture par son Bluetooth. Ignorée hors trajet (Réglages).
+  private func surVoiture(_ m: MessageTesla) {
+    guard mode == .reel else { return }
+    let t = Date().timeIntervalSince1970 * 1000
+    surTesla(fusion.parBluetooth(m, t: t), t: t)
+  }
+
+  /// Avec le Bluetooth Tesla, Teslemetry complète seulement (itinéraire exact), ou prend le relais s'il ne répond plus.
+  private func surTeslemetry(_ m: MessageTesla) {
+    let t = Date().timeIntervalSince1970 * 1000
+    surTesla(lectureVoiture == .bluetoothTesla ? fusion.parTeslemetry(m, t: t) : m, t: t)
+  }
+
   private func surTesla(_ m: MessageTesla, t: Double) {
     let r = conduite.recevoirTesla(m, t: t)
+    if !demo, let trace = m.navigation.trace { itineraire.fourni(trace ?? []) } // tracé de la voiture elle-même, par Teslemetry
     if let b = r.bascule { modeCarte = b == .ouvrir }
     if r.gare { garee() }
     if m.navigation.minutesArrivee != nil || m.navigation.destinationPos != nil { verifierPrechauffage(t: t) }
@@ -151,6 +199,7 @@ final class Tableau {
   /// Préchauffage de la batterie : la voiture le fait seule vers un Superchargeur, pas vers Electra, Ionity…
   /// Quand le prochain arrêt est une borne non Tesla et que l'arrivée approche, on le demande, une fois par borne.
   private func verifierPrechauffage(t: Double) {
+    guard demo || !Reglages.jetonTeslemetry.isEmpty else { return } // la commande passe par Teslemetry
     let nav = conduite.navigation
     guard nav.active, let d = deciderPrechauffage(destinationPos: nav.destinationPos, destinationNom: nav.destinationNom,
                                                   minutesArrivee: nav.minutesArrivee, temperatureC: conduite.meteo?.temperature,
@@ -180,6 +229,8 @@ final class Tableau {
   }
 
   private func surEtatVoiture(_ e: String) {
+    // le Bluetooth de la voiture répond encore : elle n'est pas endormie
+    if lectureVoiture == .bluetoothTesla && fusion.bluetoothRecent(Date().timeIntervalSince1970 * 1000) { return }
     if conduite.recevoirEtatVoiture(e) { garee() }
   }
 

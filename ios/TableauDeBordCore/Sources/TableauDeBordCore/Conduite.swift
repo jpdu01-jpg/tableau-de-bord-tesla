@@ -205,6 +205,11 @@ public struct Conduite: Sendable {
     return (basculeAuto(avaitDestination: avait, aDestination: navigation.active), gare)
   }
 
+  /// Itinéraire calculé par l'app vers la destination lue dans la voiture en Bluetooth (voir Itineraire.swift).
+  public mutating func recevoirItineraire(_ trace: [Point]) {
+    if navigation.destinationPos != nil { navigation.trace = trace }
+  }
+
   /// Tout ce que l'écran affiche à l'instant `maintenant`.
   public func ecran(maintenant: Double, demo: Bool = false) -> Ecran {
     let boitierOk = boitierRecent(maintenant)

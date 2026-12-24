@@ -48,6 +48,11 @@ struct Carte: View {
           .font(.subheadline).foregroundStyle(Color.texte).lineLimit(1)
           .padding(.horizontal, 12).padding(.vertical, 5)
           .background(.black.opacity(0.75), in: .rect(cornerRadius: 12))
+        if e.navigation.active, let info = t.infoItineraire { // Bluetooth Tesla : tracé calculé par l'app
+          Text(info).font(.caption2).foregroundStyle(Color.doux).lineLimit(1)
+            .padding(.horizontal, 10).padding(.vertical, 3)
+            .background(.black.opacity(0.75), in: .rect(cornerRadius: 10))
+        }
         if let texte = t.prechauffage {
           Text("🔋 \(texte)")
             .font(.subheadline).foregroundStyle(Color.texte).lineLimit(1)

@@ -6,7 +6,7 @@
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Le GPS mesure la vitesse, le cap et la distance du trajet, et sert à trouver la limitation de vitesse et la météo.</string>
 	<key>NSBluetoothAlwaysUsageDescription</key>
-	<string>Le Bluetooth reçoit les données du boîtier Teslogic branché sur la voiture (puissance, batterie, régulateur, limitation).</string>
+	<string>Le Bluetooth reçoit les données de la voiture (puissance, batterie, destination…), par le boîtier Teslogic ou directement, selon le choix dans les Réglages.</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>location</string>

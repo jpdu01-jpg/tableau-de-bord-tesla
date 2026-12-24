@@ -35,7 +35,10 @@ struct Accueil: View {
         Button("Historique (\(tableau.historique.count))") { historique = true }.buttonStyle(BoutonSecondaire())
         Button("Réglages") { reglages = true }.buttonStyle(BoutonSecondaire())
       }
-      if Reglages.jetonTeslemetry.isEmpty {
+      if tableau.lectureVoiture == .bluetoothTesla && Reglages.vin.isEmpty {
+        Text("Bluetooth Tesla choisi : saisis le VIN de la voiture dans les Réglages.")
+          .font(.footnote).foregroundStyle(Color.ambre)
+      } else if Reglages.jetonTeslemetry.isEmpty && tableau.lectureVoiture == .teslogic {
         Text("Aucun jeton Teslemetry : la navigation et la batterie viendront seulement du boîtier (Réglages).")
           .font(.footnote).foregroundStyle(Color.doux)
       }

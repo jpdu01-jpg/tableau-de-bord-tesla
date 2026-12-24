@@ -1,9 +1,12 @@
-// Réglages : clé Mapbox, jeton Teslemetry (gardés dans le trousseau de l'iPhone), test de la connexion Teslemetry.
+// Réglages : lecture de la voiture (boîtier Teslogic ou Bluetooth Tesla), clé Mapbox, jeton Teslemetry (gardés dans le trousseau de l'iPhone), test de la connexion Teslemetry.
 import SwiftUI
 import TableauDeBordCore
 
 struct EcranReglages: View {
   @Environment(\.dismiss) private var fermer
+  @State private var lecture = Reglages.lectureVoiture
+  @State private var vin = ""
+  @State private var problemeVin: String?
   @State private var mapbox = ""
   @State private var teslemetry = ""
   @State private var adresseSauvegarde = Reglages.adresseSauvegarde
@@ -17,10 +20,18 @@ struct EcranReglages: View {
     NavigationStack {
       Form {
         Section {
+          Picker("Lecture de la voiture", selection: $lecture) {
+            ForEach(LectureVoiture.allCases, id: \.self) { Text($0.nom) }
+          }
+          .pickerStyle(.segmented)
+          if lecture == .bluetoothTesla { reglagesBluetooth }
+        } header: { Text("Lecture de la voiture") } footer: { Text(infoLecture) }
+
+        Section {
           SecureField(Reglages.jetonMapbox.isEmpty ? "pk.…" : "Clé enregistrée (saisir pour remplacer)", text: $mapbox)
             .textInputAutocapitalization(.never).autocorrectionDisabled()
           Button("Enregistrer") { Reglages.jetonMapbox = mapbox; mapbox = ""; maj += 1 }
-        } header: { Text("Clé Mapbox (limitations de vitesse)") } footer: { Text(infoMapbox) }
+        } header: { Text("Clé Mapbox (limitations de vitesse, itinéraire du Bluetooth Tesla)") } footer: { Text(infoMapbox) }
 
         Section {
           SecureField(Reglages.jetonTeslemetry.isEmpty ? "Jeton de la console Teslemetry" : "Jeton enregistré (saisir pour remplacer)", text: $teslemetry)
@@ -57,7 +68,52 @@ struct EcranReglages: View {
       .id(maj)
       .navigationTitle("Réglages")
       .toolbar { Button("Fermer") { fermer() } }
+      .onChange(of: lecture) { _, l in
+        Reglages.lectureVoiture = l
+        tableau.voiture.arreter()
+      }
+      .onDisappear { tableau.fermerReglages() }
     }
+  }
+
+  @ViewBuilder var reglagesBluetooth: some View {
+    let enregistre = Reglages.vin
+    TextField(enregistre.isEmpty ? "VIN de la voiture (17 caractères)" : "VIN enregistré : …\(enregistre.suffix(4)) (saisir pour remplacer)", text: $vin)
+      .textInputAutocapitalization(.characters).autocorrectionDisabled()
+    Button("Enregistrer le VIN") { enregistrerVin(vin) }
+    if enregistre.isEmpty && !Reglages.jetonTeslemetry.isEmpty {
+      Button("Récupérer le VIN avec Teslemetry") {
+        Task {
+          do { enregistrerVin(try await Teslemetry.vin(jeton: Reglages.jetonTeslemetry)) }
+          catch { problemeVin = "Échec : \(error.localizedDescription)" }
+        }
+      }
+    }
+    if let problemeVin { Text(problemeVin).font(.footnote).foregroundStyle(Color.rouge) }
+    if !enregistre.isEmpty {
+      if tableau.voiture.etat == .eteinte { Button("Connecter la voiture") { tableau.connecterVoiture() } }
+      EtatVoitureBluetooth()
+    }
+  }
+
+  var infoLecture: String {
+    lecture == .teslogic
+      ? "Boîtier branché dans la voiture : données les plus complètes (vitesse affichée, régulateur, limitation lue par la voiture, angles morts, température de batterie)."
+      : "Sans boîtier : puissance, batterie et son chauffage, rapport, destination. La vitesse vient du GPS ; pas de régulateur, d'angles morts ni de température de batterie. La première fois, à bord : « Connecter la voiture », « Ajouter la clé », puis carte Tesla sur la console centrale et accord sur l'écran de la voiture. Cette clé permet seulement de lire : elle ne peut ni ouvrir ni démarrer la voiture. On la retire dans la voiture : Contrôles → Serrures."
+  }
+
+  /// Vide = effacer.
+  func enregistrerVin(_ saisi: String) {
+    let v = saisi.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+    guard v.isEmpty || vinValide(v) else {
+      problemeVin = "Un VIN a 17 lettres et chiffres, sans I, O ni Q. Il est sur l'écran de la voiture : Contrôles → Logiciel."
+      return
+    }
+    if v != Reglages.vin { tableau.voiture.arreter() }
+    Reglages.vin = v
+    vin = ""
+    problemeVin = nil
+    maj += 1
   }
 
   var infoMapbox: String {

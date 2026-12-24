@@ -168,8 +168,8 @@ struct BarreHaut: View {
         Pastille("GPS", t.gps.etat == .ok ? .ok : t.gps.etat == .refuse ? .erreur : .attente)
         Pastille("Cartes", etatLimite)
         Pastille("Météo", t.meteo.etat == .ok ? .ok : t.meteo.etat == .erreur ? .erreur : .attente)
-        Pastille("Tesla", Reglages.jetonTeslemetry.isEmpty ? .eteint : e.teslaRecente ? .ok : .erreur)
-        Button { choixBoitier = true } label: { Pastille("Voiture", etatBoitier) }
+        Pastille("Tesla", etatTeslemetry)
+        Button { choixBoitier = true } label: { Pastille("Voiture", bluetooth ? etatVoiture : etatBoitier) }
       }
       Spacer()
       Text(e.nomRoute ?? "").font(.footnote).foregroundStyle(Color.doux).lineLimit(1)
@@ -177,7 +177,22 @@ struct BarreHaut: View {
       Text(Date(timeIntervalSince1970: t.maintenantMs / 1000).formatted(date: .omitted, time: .shortened))
         .font(.footnote.monospacedDigit()).foregroundStyle(Color.texte)
     }
-    .sheet(isPresented: $choixBoitier) { ChoixBoitier() }
+    .sheet(isPresented: $choixBoitier) { if bluetooth { VoitureBluetooth() } else { ChoixBoitier() } }
+  }
+
+  var bluetooth: Bool { t.lectureVoiture == .bluetoothTesla }
+  /// Avec le Bluetooth Tesla, des données récentes ne prouvent pas que Teslemetry répond : on regarde son flux.
+  var etatTeslemetry: Pastille.Etat {
+    if Reglages.jetonTeslemetry.isEmpty { return .eteint }
+    return (bluetooth ? t.teslemetry.etat == .ok : e.teslaRecente) ? .ok : .erreur
+  }
+  var etatVoiture: Pastille.Etat {
+    switch t.voiture.etat {
+    case .eteinte: .eteint
+    case .recherche, .cleAAjouter: .attente
+    case .connectee: .ok
+    case .erreur: .erreur
+    }
   }
 
   var etatLimite: Pastille.Etat {
@@ -212,6 +227,29 @@ struct Pastille: View {
     }
     .padding(.horizontal, 8).padding(.vertical, 3)
     .background(Color.verre, in: .capsule).overlay(Capsule().stroke(Color.bord))
+  }
+}
+
+/// Bluetooth Tesla : état de la connexion et ajout de la clé (dans les Réglages, et derrière la pastille « Voiture »).
+struct EtatVoitureBluetooth: View {
+  @Environment(Tableau.self) private var t
+
+  var body: some View {
+    Text(t.voiture.message).foregroundStyle(t.voiture.etat == .erreur ? Color.rouge : t.voiture.etat == .connectee ? Color.vert : Color.primary)
+    if t.voiture.etat == .connectee { Text("Destination dans la voiture : \(t.voiture.derniereDestination ?? "aucune")") }
+    if t.voiture.etat == .cleAAjouter { Button("Ajouter la clé") { t.voiture.demanderAjoutDeCle() } }
+  }
+}
+
+struct VoitureBluetooth: View {
+  @Environment(\.dismiss) private var fermer
+
+  var body: some View {
+    NavigationStack {
+      List { Section { EtatVoitureBluetooth() } footer: { Text("Le VIN et le choix du boîtier Teslogic se changent dans les Réglages, hors trajet.") } }
+        .navigationTitle("Bluetooth Tesla")
+        .toolbar { Button("Fermer") { fermer() } }
+    }
   }
 }
 
